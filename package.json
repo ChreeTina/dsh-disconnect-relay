@@ -1,0 +1,55 @@
+{
+  "name": "dsh-disconnect-relay",
+  "version": "0.3.5",
+  "description": "Keep DSH on the current model unless you confirm a handoff.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=24.22.3",
+    "dsh": "0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "relay-core.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "skills",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "templates.mjs"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "model-handoff",
+    "retry"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.mjs && node --check relay-core.mjs && node --check client.js && node --check templates.mjs && npm test"
+  }
+}

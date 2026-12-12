@@ -1,0 +1,3 @@
+- insert:
+    - id: relay-test-quota-tool
+      name: dsh-relay-test-quota-tool

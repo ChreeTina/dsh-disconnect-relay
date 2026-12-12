@@ -1,0 +1,27 @@
+- id: llm-pi-ai
+  config:
+    providers:
+      relay-old:
+        displayName: Relay Old
+        apiKeyEnv: RELAY_TEST_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:37921/old/v1
+        models:
+          - id: relay-model
+            name: Relay Test A
+            contextWindow: 100000
+      relay-new:
+        displayName: Relay New
+        apiKeyEnv: RELAY_TEST_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:37921/new/v1
+        models:
+          - id: relay-model
+            name: Relay Test B
+            contextWindow: 100000
+- id: agent-default-model
+  config:
+    provider: relay-old
+    model: relay-model
+- id: session-title-llm
+  disabled: true

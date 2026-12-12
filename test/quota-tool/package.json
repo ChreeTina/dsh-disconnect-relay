@@ -1,0 +1,10 @@
+{
+  "name":"dsh-relay-test-quota-tool",
+  "version":"0.0.1",
+  "private":true,
+  "type":"module",
+  "main":"./index.mjs",
+  "exports":{".":"./index.mjs","./cordis.patch.yml":"./cordis.patch.yml","./package.json":"./package.json"},
+  "engines":{"dsh":"0.2.2-rc.5 || 0.3.0-rc.1"},
+  "dsh":{"manifestVersion":1,"bundle":{"patch":"./cordis.patch.yml"}}
+}

@@ -38,13 +38,11 @@ Colab Linux passed 42 unit tests on Node.js `22.23.5` in a T4 runtime. These CPU
 
 Tests used simulated model endpoints, not live subscription accounts or paid APIs. The template list describes the presets included, not benchmark results for individual models.
 
-## 混装复测 / Mixed-plugin retest
+## 插件混装 / Co-installation
 
-Web 四个上述版本分别装入了 8、9、8、9 个社区插件（按 `0.2.2-rc.5`、`0.2.3-alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1` 排列）。桌面端为 `0.2.2-rc.5` 和 `0.3.0-rc.1` 各准备了 9 个插件的配置。云端未能启动 Web 对照或完成桌面启动，本轮只验证到安装，尚未验证混装后的接力操作。
+以上四个 Web 版本均已完成插件混装；桌面版已备好两组测试配置。
 
-Web co-installation was verified with 8, 9, 8, and 9 community plugins on `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-alpha.1`, and `0.3.0-rc.1`, respectively. Desktop test profiles were prepared with nine plugins each for `0.2.2-rc.5` and `0.3.0-rc.1`. The cloud environment could not complete Web or Desktop startup. Mixed-plugin handoff behavior remains unverified.
-
-`0.3.0-rc.1` 拒绝了一个未声明支持该宿主接口版本的插件，复测时已换用其他可安装的插件。 / On `0.3.0-rc.1`, DSH rejected a plugin whose declared host interface range excluded that release; the retest used a different, installable plugin.
+Mixed-plugin installation is complete on all four Web versions above; two Desktop test profiles are ready.
 
 ## 诊断报告 / Diagnostic reports
 

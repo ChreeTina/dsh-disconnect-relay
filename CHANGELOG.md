@@ -1,0 +1,44 @@
+# Changelog
+
+## 0.3.9
+
+- Retry a failed diagnostic read once for transient errors; offer a clearly marked local report when server data is unavailable.
+- Keep the last successful settings source list visible during a refresh and after a failed refresh. New choices still require a fresh list.
+
+## 0.3.5
+
+- When the current session has a subusage_quota tool, show the first-turn limitation after a different route is selected.
+- Show retry settings in small status badges and clarify which plugin handles an existing wait.
+- Keep the same retry rules, first-turn guard, and settings format.
+
+## 0.3.4
+
+- Search and pin provider routes without affecting retry policy. Unpinned routes remain available.
+- Choose retry sources separately, validate additions against the local provider registry, and keep unsaved selections if it cannot be read.
+- Show separate network and quota retry summaries. One save still covers the entire form.
+
+## 0.3.3
+
+- Save edited setting fields together instead of saving each row. Use a draft and show a conflict when a different window changed settings first.
+- Keep a Relay entry on the composer by default. Hide the idle entry in settings; actual failures and retained handoffs still appear.
+- Group the settings into theme-aware cards, with sliding on/off switches and a shared Save area.
+
+## 0.3.2
+
+- Retry a temporary provider or model-list failure once. The Relay panel also has a manual refresh button and says which list could not be loaded.
+- Add a Relay page in DSH Settings. It shares the same values as the existing Plugins page; request-retry controls are grouped under Advanced.
+
+## 0.3.1
+
+- A previous failure’s confirmation can’t change the model after a newer failure.
+- If selecting the next model fails before dispatch, use a fresh confirmation to try a different model. If dispatch itself is uncertain, you can copy the handoff notes but not send it again from that card.
+- Add Web support for DSH 0.3.0-rc.1. If its official startup recovery continues an interrupted first handoff turn, keep the read-only check in that recovery turn.
+- Add locally filled model-family handoff templates and reduce background polling.
+
+## 0.3.0
+
+- A closed response stream can show a handoff even if the host does not retry it.
+- Codex quota waits can show a handoff even when the subscription hook gets the failure first.
+- Retry overrides are opt-in per API provider. Unlisted providers keep existing retry policy.
+- If a replacement has already consumed its notice and then fails, another explicit selection can continue verification. The plugin will not submit over queued user messages.
+- Expand the Web host list to the exact builds verified in the compatibility notes.

@@ -91,14 +91,14 @@ if [ "${RELAY_RESTART_TEST:-0}" != 0 ]; then
 fi
 "$DSH" --profile web --patch "$W/overlay.yml" --host 127.0.0.1 --port "$RELAY_WEB_PORT" --no-open >"$W/web.log" 2>&1 &
 web_pid=$!
-for ((i=0;i<150;i++));do
+for ((i=0;i<240;i++));do
   if grep -q 'dsh web: http' "$W/web.log" 2>/dev/null && curl -sS -o /dev/null "$RELAY_WEB_URL/";then break;fi
   if ! kill -0 "$web_pid" 2>/dev/null;then sed -E 's/token=[^ &]+/token=REDACTED/g' "$W/web.log" | tail -30; exit 1;fi
   sleep .35
 done
 export TEST_WEB_TOKEN="$(sed -nE 's/.*[?&]token=([A-Za-z0-9_-]+).*/\1/p' "$W/web.log" | head -1)"
-test -n "$TEST_WEB_TOKEN"
-node test/web-e2e.mjs
+if [ -z "$TEST_WEB_TOKEN" ];then tail -n 30 "$W/web.log" | sed -E 's/token=[^ &]+/token=REDACTED/g'; exit 1; fi
+node "${RELAY_WEB_TEST_SCRIPT:-test/web-e2e.mjs}"
 if [ "${RELAY_QUOTA_TOOL:-0}" = 1 ];then
   test ! -e "$RELAY_FIXTURE_DIR/quota-called.txt"
   echo 'PASS fixture: quota tool body never executed'

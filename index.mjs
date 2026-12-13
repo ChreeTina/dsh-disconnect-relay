@@ -1,13 +1,18 @@
 import z from '@deepseek-ai/schemastery'
 import { randomUUID } from 'node:crypto'
-import { isTemplate } from './templates.mjs'
+import { createRequire } from 'node:module'
+import { isAbsolute } from 'node:path'
+import pkg from './package.json' with {type:'json'}
+import { createDiagnostics } from './diagnostics.mjs'
+import { isTemplate, templateConfigKeys, cleanTemplate, presetDrafts, templateText, configuredTemplate, maxTemplateLength } from './templates.mjs'
 import { readFile } from 'node:fs/promises'
-import { hasQuotaTool, makeRelay, retryOverride, allowRetryOverride, hasOpenRelayNotice, isRelayNotice, quota, transient } from './relay-core.mjs'
+import { templatePreview, hasQuotaTool, makeRelay, retryOverride, allowRetryOverride, hasOpenRelayNotice, isRelayNotice, quota, transient } from './relay-core.mjs'
 
 export const name='dsh-disconnect-relay'
 export const inject=['agents','tools','llm','connection']
-export const defaults=Object.freeze({enabled:true,showComposerButton:true,favoriteProviders:[],promptSeconds:30,customTransient:false,transientRetries:5,transientSeconds:5,quotaRetries:0,quotaSeconds:300,retryProviders:''})
+export const defaults=Object.freeze({enabled:true,showComposerButton:true,favoriteProviders:[],promptSeconds:30,customTransient:false,transientRetries:5,transientSeconds:5,quotaRetries:0,quotaSeconds:300,retryProviders:'',...Object.fromEntries(Object.values(templateConfigKeys).map(key=>[key,'']))})
 export const Config=z.object({
+  ...Object.fromEntries(Object.values(templateConfigKeys).map(key=>[key,z.string().default('').volatile()])),
   enabled:z.boolean().default(true).description('启用断线接力 / Enable disconnect relay').volatile(),
   showComposerButton:z.boolean().default(true).description('输入框工具栏常驻按钮 / Always show composer entry').volatile(),
   favoriteProviders:z.array(z.string()).default([]).description('常用来源 / Favorite providers').volatile(),
@@ -37,7 +42,18 @@ const bad=(reason,status=409)=>reply({ok:false,reason},status)
 const textId=x=>typeof x==='string' && x.length>0 && x.length<=512 && !/[\r\n\0]/.test(x)
 const hasImage=agent=>agent.session.deriveMessages().some(m=>m.content?.some?.(x=>x.type==='image'))
 
+function resolveDshVersion() {
+  // Prefer the host entry's resolution, never copy its path into reports.
+  const candidates=[...(isAbsolute(process.argv[1]||'')?[process.argv[1]]:[]),import.meta.url]
+  for(const entry of candidates)try{
+    const manifest=createRequire(entry)('@deepseek-ai/dsh/package.json')
+    if(manifest?.name==='@deepseek-ai/dsh')return manifest.version
+  }catch{}
+  return null
+}
+
 export function apply(ctx, config={}) {
+  const diagnostic=createDiagnostics()
   const controllers=new Map()
   const retryCounts=new Map()
   const relayTurn=new Map()
@@ -76,6 +92,7 @@ export function apply(ctx, config={}) {
        isRelayNotice(event.data))relayTurn.set(session.id,true)
     if(event.type==='llm/retry'){
       const code=event.data.failure?.code
+      if(session.header?.parentSession===undefined)diagnostic.record('host-retry',code)
       const group=quota.has(code)?'quota':transient.has(code)?'transient':null
       if(group){
         const old=retryCounts.get(session.id)??{quota:0,transient:0}
@@ -97,11 +114,13 @@ export function apply(ctx, config={}) {
     if(read().enabled && !p.signal.aborted){
       const c=get(p.agent)
       if(c){
+        diagnostic.record('request-failed',p.failure?.code)
         c.failure(p.turn,p.failure)
         const settings=read()
         const override=allowRetryOverride(p.provider,settings) ? retryOverride(p.failure,settings) : undefined
         if(override) {
           const group=quota.has(p.failure.code)?'quota':'transient'
+          diagnostic.record('retry-policy',group)
           const count=retryCounts.get(p.agent.session.id)?.[group]??0
           // Also bound retries across changes to the native policy key, e.g. a new Retry-After.
           p.retryPolicy=count>=override.maxRetries?{...override,maxRetries:0}:override
@@ -118,6 +137,7 @@ export function apply(ctx, config={}) {
       if(!relayTurn.has(session.id))relayTurn.set(session.id,hasOpenRelayNotice(session.snapshotEvents()))
       if(!relayTurn.get(session.id))return
     }
+    diagnostic.record('read-only-block','blocked')
     return 'The first relay turn is for read-only verification. Do not replay side effects; use a later user turn after checking what happened.'
   }), 'disconnect-relay: read-only first turn')
 
@@ -143,6 +163,14 @@ export function apply(ctx, config={}) {
       const id=url.searchParams.get('session')
       const action=url.searchParams.get('action')
       const prefs=()=>{const {enabled,showComposerButton,promptSeconds}=read();return {enabled,showComposerButton,promptSeconds}}
+      if(req.method==='GET' && action==='support-diagnostics'){
+        const settings=read()
+        return reply({ok:true,report:diagnostic.report({
+          relay:pkg.version,dsh:resolveDshVersion(),node:process.version,
+          platform:process.platform,cpu:process.arch,settings,
+          hasCustomTemplate:!!configuredTemplate('custom',settings),
+        })})
+      }
       if(req.method==='GET' && action==='prefs')return reply({ok:true,...prefs()})
       // The local registry contains both API routes and plugin-provided sources.
       // Never enumerate models, probe credentials or request balances in Settings.
@@ -151,9 +179,26 @@ export function apply(ctx, config={}) {
           const providers=ctx.llm.listProviders().filter(x=>textId(x?.id))
             .map(x=>({id:x.id,name:typeof x.name==='string'?x.name:x.id}))
           return reply({ok:true,providers})
-        }catch{return bad('catalog-unavailable',502)}
+        }catch{diagnostic.record('catalog-failed',action);return bad('catalog-unavailable',502)}
       }
       if(req.method==='GET' && action==='settings-sources')return sources()
+      if(req.method==='GET' && action==='settings-templates'){
+        const editable=presetDrafts()
+        const presets=Object.fromEntries(Object.keys(editable).map(id=>[id,templateText(id)]))
+        return reply({ok:true,editable,presets,maxLength:maxTemplateLength})
+      }
+      if(req.method==='POST' && action==='settings-template-preview'){
+        if(req.headers.get('x-dsh-relay')!=='action' || !req.headers.get('content-type')?.startsWith('application/json'))return bad('invalid-action',400)
+        try{
+          const raw=await req.text()
+          if(raw.length>14000)return bad('too-large',413)
+          const {profile,override}=JSON.parse(raw)
+          if(!isTemplate(profile)||profile==='auto'||typeof override!=='string'||
+            (override!==''&&!cleanTemplate(override))||(profile==='custom'&&!cleanTemplate(override)))
+            return bad('invalid-template',400)
+          return reply({ok:true,text:templatePreview(profile,override)})
+        }catch{return bad('invalid-action',400)}
+      }
       if(!textId(id))return bad('invalid-session',400)
       const agent=ctx.agents.get(id)
       if((!agent || agent.session.header.parentSession!==undefined) && req.method==='GET' && !action)
@@ -168,11 +213,11 @@ export function apply(ctx, config={}) {
           try {
             const models=await ctx.llm.listModels(provider)
             return reply({ok:true,hasQuotaTool:hasQuotaTool(ctx.tools,agent),models:models.slice(0,500).map(m=>({id:m.id,name:m.name}))})
-          } catch{return bad('catalog-unavailable',502)}
+          } catch{diagnostic.record('catalog-failed','models');return bad('catalog-unavailable',502)}
         }
         const state=c?.snapshot()??{phase:'idle'}
         return reply({ok:true,...prefs(),now:Date.now(),state,current:agent.model.current()??null,
-          ...(state.offer||state.packet?{favoriteProviders:read().favoriteProviders}:{})})
+          ...(state.offer||state.packet?{favoriteProviders:read().favoriteProviders,customTemplateAvailable:!!configuredTemplate('custom',read())}:{})})
       }
       // Owner-only connection route + explicit browser action, never a model tool.
       if(req.headers.get('x-dsh-relay')!=='action' || !req.headers.get('content-type')?.startsWith('application/json'))return bad('invalid-action',400)
@@ -188,6 +233,7 @@ export function apply(ctx, config={}) {
       if(body.action==='retry'){
         const target=agent.model.current()
         const done=await c.confirm(body.id,target,{retrySame:true,template:'generic'})
+        diagnostic.record('handoff',done.reason)
         return reply(done,done.ok?200:409)
       }
       if(!['switch','resume-retained'].includes(body.action) || !textId(body.provider) || !textId(body.model))return bad('invalid-action',400)
@@ -199,12 +245,13 @@ export function apply(ctx, config={}) {
         const hit=(await ctx.llm.listModels(target.provider)).find(x=>x.id===target.model)
         if(!hit || (hit.inputModalities && !hit.inputModalities.includes('text')) ||
           (hasImage(agent) && !hit.inputModalities?.includes('image')))return bad('invalid-route',400)
-      } catch {return bad('catalog-unavailable',502)}
+      } catch {diagnostic.record('catalog-failed','switch-validation');return bad('catalog-unavailable',502)}
       // The asynchronous catalog check can outlive a successful old retry.
-      if(req.signal.aborted || ctx.agents.get(id)!==agent || controllers.get(id)!==c)return bad('stale')
+      if(req.signal.aborted || ctx.agents.get(id)!==agent || controllers.get(id)!==c){diagnostic.record('handoff','stale');return bad('stale')}
       const done=body.action==='switch' ? await c.confirm(body.id,target,{template}): await c.resumeRetained(body.id,target,{template})
+      diagnostic.record('handoff',done.reason)
       return reply(done,done.ok?200:409)
     },
   }), 'disconnect-relay: authenticated browser controls')
-  ctx.effect(()=>()=>{controllers.clear();retryCounts.clear();relayTurn.clear()}, 'disconnect-relay: session state')
+  ctx.effect(()=>()=>{controllers.clear();retryCounts.clear();relayTurn.clear();diagnostic.clear()}, 'disconnect-relay: session state')
 }

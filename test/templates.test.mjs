@@ -5,9 +5,9 @@ import { handoffText, toolEvidence } from '../relay-core.mjs'
 
 const known=[
   ['gpt-6.2','gpt'],['openai/gpt-6.2','gpt'],['claude-haiku-5-5','claude'],
-  ['anthropic/claude-sonnet-5-5','claude'],['deepseek-v4-pro','deepseek'],
-  ['google/gemini-3.1-flash','gemini'],['fast','generic'],['grok-4','generic'],
-  ['not-claude-haiku-5-5','generic'],['glm-5.3','generic'],
+  ['anthropic/claude-sonnet-5-5','claude'],['deepseek-v4-pro','deepseek'],['deepseek-v4-flash-1017','deepseek'],['deepseek-chat','deepseek'],
+  ['google/gemini-3.1-flash','gemini'],['fast','generic'],['grok-4','grok'],['moonshotai/kimi-k2.6','kimi'],['xiaomi/mimo-v2-pro','mimo'],['minimax-m2.5','minimax'],['doubao-pro','doubao'],['qwen3.5-plus','qwen'],
+  ['not-claude-haiku-5-5','generic'],['glm-5.3','glm'],
 ]
 for(const [model,expected] of known)test(model+' routes to '+expected,()=>{
   assert.equal(selectTemplate({provider:'gateway',model}),expected)
@@ -36,17 +36,19 @@ test('host abort aliases separate not dispatched and indeterminate',()=>{
 })
 test('same evidence and safeguards across all templates without copying raw args',()=>{
   const texts=[]
-  for(const profile of templateChoices.filter(x=>x!=='auto')){
+  for(const profile of templateChoices.filter(x=>!['auto','custom'].includes(x))){
     const rendered=handoffText('fixture',events,2,profile)
     assert.match(rendered,/Use only read-only tools on this turn/)
     assert.match(rendered,/failed; effects unverified: write \(committed\)/)
     assert.match(rendered,/unknown; verify first: write \(indeterminate\)/)
     assert.match(rendered,/not dispatched: write \(not-dispatched\)/)
     assert.doesNotMatch(rendered,/never include this/)
-    assert.ok(templateText(profile).length<=720)
+    assert.ok(templateText(profile).length<=950)
+    assert.match(rendered,/Wait for the next user message before taking that step, even if the check is complete\.$/)
+    assert.match(rendered,/No terminal commands, test runs, edits, commits, or retries/)
     texts.push(rendered)
   }
-  assert.equal(new Set(texts).size,5)
+  assert.equal(new Set(texts).size,templateChoices.length-2)
 })
 
 test('a journaled relay turn stays read-only over controller loss, but an old or spoofed notice does not',async()=>{
@@ -60,4 +62,27 @@ test('a journaled relay turn stays read-only over controller loss, but an old or
   assert.equal(hasOpenRelayNotice([...history,e('turn/end',{turn:2}),e('turn/start',{turn:3})]),false)
   assert.equal(hasOpenRelayNotice([e('turn/start',{}),e('user/message',{...notice,source:{kind:'user'}})]),false)
   assert.equal(hasOpenRelayNotice([{...e('user/message',notice),surfaceOp:'replace'}]),false)
+})
+
+test('editable templates are bounded, profile-local, and never replace the fixed guard or evidence',async()=>{
+  const {cleanTemplate,configuredTemplate,presetDrafts}=await import('../templates.mjs')
+  const {templatePreview}=await import('../relay-core.mjs')
+  assert.equal(cleanTemplate('x'.repeat(2001)),'')
+  assert.equal(cleanTemplate('broken\u0000text'),'')
+  assert.equal(cleanTemplate(' hello\r\nworld '),'hello\nworld')
+  assert.equal(configuredTemplate('deepseek-flash',{templateDeepseekPro:'Pro only'}),'')
+  assert.equal(configuredTemplate('deepseek-pro',{templateDeepseekPro:'Pro only'}),'Pro only')
+  assert.equal(configuredTemplate('__proto__',{}),'')
+  assert.ok(presetDrafts().deepseek)
+  assert.equal(presetDrafts()['deepseek-pro'],undefined)
+  assert.equal(selectTemplate({model:'deepseek-v4-flash'},'deepseek-flash'),'deepseek')
+  assert.equal(selectTemplate({model:'deepseek-v4-pro'},'deepseek-pro'),'deepseek')
+  const custom=handoffText('fixture',events,2,'custom','CUSTOM TEST')
+  assert.match(custom,/Use only read-only tools/)
+  assert.match(custom,/CUSTOM TEST/)
+  assert.match(custom,/failed; effects unverified: write \(committed\)/)
+  assert.doesNotMatch(custom,/never include this/)
+  const preview=templatePreview('custom','CUSTOM TEST')
+  assert.match(preview,/example-test/)
+  assert.doesNotMatch(preview,/committed/)
 })

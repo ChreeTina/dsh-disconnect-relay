@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { selectTemplate, templateText } from './templates.mjs'
+import { selectTemplate, templateText, configuredTemplate, templateStop } from './templates.mjs'
 
 // Inspect the current scope only. Never activate a conditional tool or call it.
 export function hasQuotaTool(tools,agent) {
@@ -113,19 +113,32 @@ export function describeTools(events, turn) {
   return toolEvidence(events,turn).entries.map(({id,name,outcome})=>({id,name,status:outcomes[outcome]}))
 }
 
-export function handoffText(id, events, turn, profile='generic') {
-  return handoffFromEvidence(id,toolEvidence(events,turn),profile)
+export function handoffText(id, events, turn, profile='generic', override='') {
+  return handoffFromEvidence(id,toolEvidence(events,turn),profile,override)
 }
 
-function handoffFromEvidence(id,evidence,profile) {
+function handoffFromEvidence(id,evidence,profile,override) {
   return [
     '[DSH Relay ' + id + '] The user confirmed resuming this interrupted task on the selected route.',
-    templateText(profile),
+    templateText(profile,override,false),
     'Tool evidence from the interrupted turn: '+evidence.needsReview+' need verification, '+
       evidence.completed+' recorded successful, '+evidence.notDispatched+' not dispatched.',
     ...evidence.entries.map(x => '- ' + outcomes[x.outcome] + ': ' + x.name + ' (' + x.id + ')'),
     ...(evidence.total>evidence.entries.length?['Showing '+evidence.entries.length+' of '+evidence.total+' actions. The omitted actions are not clearance to replay.']:[]),
+    templateStop,
   ].join('\n')
+}
+
+// Preview uses the production renderer with invented records and no live session.
+export function templatePreview(profile,override) {
+  return handoffFromEvidence('preview', {
+    needsReview:1,completed:1,notDispatched:1,total:3,
+    entries:[
+      {id:'example-read',name:'read',outcome:'completed'},
+      {id:'example-test',name:'exec',outcome:'unknown'},
+      {id:'example-write',name:'write',outcome:'not-dispatched'},
+    ],
+  },profile,override)
 }
 
 export function allowRetryOverride(provider, settings) {
@@ -229,6 +242,9 @@ export function makeRelay(host, config, now=Date.now) {
     if(retrySame && offer.kind!=='failed') return result(false,'already-retrying')
     if(retrySame && offer.retryAt && offer.retryAt>now()) return result(false,'retry-after')
     if(host.pending().length) return result(false,'queued-human')
+    const profile=selectTemplate(target,template)
+    const override=retrySame?'':configuredTemplate(profile,config())
+    if(profile==='custom'&&!override)return result(false,'invalid-template')
     const selected=offer, before=latestTurn, beforeEnd=lastEnd
     takeoverTurn=selected.turn
     phase='taking'
@@ -239,8 +255,7 @@ export function makeRelay(host, config, now=Date.now) {
     const settlePacket=()=>{
       const events=host.events()
       const evidence=toolEvidence(events,selected.turn)
-      const profile=selectTemplate(target,template)
-      packet={id:key,target,evidence,profile,text:handoffFromEvidence(key,evidence,profile)}
+      packet={id:key,target,evidence,profile,text:handoffFromEvidence(key,evidence,profile,override)}
     }
     try {
       settlePacket()
@@ -275,13 +290,15 @@ export function makeRelay(host, config, now=Date.now) {
     if(p.length>1 || (p.length===1 && p[0].id!==noteMessage?.id)) return result(false,'queued-human')
     if(!host.isIdle()) return result(false,'busy')
     if(same(packet.target,target) || same(host.route(),target)) return result(false,'invalid-route')
+    const profile=selectTemplate(target,template)
+    const override=configuredTemplate(profile,config())
+    if(profile==='custom'&&!override)return result(false,'invalid-template')
     const prior=noteMessage, previous=packet, before=latestTurn, beforeEnd=lastEnd
     phase='taking'
     packet={...packet,actionId:null}
     let starting=false, canRetry=true
     try {
-      const profile=selectTemplate(target,template)
-      const text=handoffFromEvidence(previous.id,previous.evidence,profile)
+      const text=handoffFromEvidence(previous.id,previous.evidence,profile,override)
       const created=host.message(text)
       if(p.length===1){
         canRetry=false

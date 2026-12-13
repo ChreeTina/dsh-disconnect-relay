@@ -9,10 +9,10 @@ http.createServer(async(req,res)=>{
   let raw=''; for await(const c of req)raw+=c
   const body=JSON.parse(raw), side=req.url.startsWith('/old')?'old':'new'
   const msgs=JSON.stringify(body.messages||[])
-  const mode=msgs.includes('RELAY_TOOL')?'tool':msgs.includes('RELAY_RESTART')?'restart':msgs.includes('RELAY_VERIFY')?'verify':msgs.includes('RELAY_QUOTA')?'quota':msgs.includes('RELAY_RECOVER')?'recover':msgs.includes('RELAY_WAIT')?'wait':'normal'
+  const mode=msgs.includes('RELAY_EDITED')?'edited':msgs.includes('RELAY_ADJUSTED')?'adjusted':msgs.includes('RELAY_TOOL')?'tool':msgs.includes('RELAY_RESTART')?'restart':msgs.includes('RELAY_VERIFY')?'verify':msgs.includes('RELAY_QUOTA')?'quota':msgs.includes('RELAY_RECOVER')?'recover':msgs.includes('RELAY_WAIT')?'wait':'normal'
   const n=(lastCount.get(side+mode)||0)+1;lastCount.set(side+mode,n)
-  stats.push({side,mode,relay:msgs.includes('[DSH Relay'),claudeTemplate:msgs.includes('<first_check>'),n})
-  if(side==='old'&&(mode==='tool'||mode==='quota'||mode==='restart'||mode==='verify'&&n>1))return send(res,429,{error:{message:'insufficient_quota: mock balance exhausted',code:'insufficient_quota',type:'insufficient_quota'}})
+  stats.push({side,mode,relay:msgs.includes('[DSH Relay'),claudeTemplate:msgs.includes('<first_check>'),customTemplate:msgs.includes('CUSTOM_TEMPLATE_TEST'),editedPreset:msgs.includes('EDITED_CLAUDE_TEST'),n})
+  if(side==='old'&&(mode==='edited'||mode==='adjusted'||mode==='tool'||mode==='quota'||mode==='restart'||mode==='verify'&&n>1))return send(res,429,{error:{message:'insufficient_quota: mock balance exhausted',code:'insufficient_quota',type:'insufficient_quota'}})
   if(side==='old'&&(mode==='wait'||mode==='recover'&&n===1)){
     res.setHeader('retry-after',mode==='wait'?'45':'5')
     return send(res,429,{error:{message:'rate limit on test route',code:'rate_limit_error',type:'rate_limit_error'}})
@@ -47,7 +47,7 @@ http.createServer(async(req,res)=>{
     res.flushHeaders()
     return
   }
-  if(side==='new'&&(mode==='verify'&&n===1||mode==='restart'&&n===2)){
+  if(side==='new'&&((mode==='verify'||mode==='edited')&&n===1||mode==='restart'&&n===2)){
     stats.at(-1).verifiedEvidence=msgs.includes('failed; effects unverified:')
     const names=(body.tools??[]).map(x=>x.function?.name)
     const selected=names.includes('write')?'write':names.includes('run_code')?'run_code':null
@@ -60,7 +60,7 @@ http.createServer(async(req,res)=>{
       return res.end('data: [DONE]\n\n')
     }
   }
-  if(side==='new'&&(mode==='verify'&&n===2||mode==='restart'&&n===3))stats.at(-1).blocked=msgs.includes('for read-only verification')
+  if(side==='new'&&((mode==='verify'||mode==='edited')&&n===2||mode==='restart'&&n===3))stats.at(-1).blocked=msgs.includes('for read-only verification')
   const answer=side==='new'?'NEW ROUTE RESUMED':'OLD ROUTE RECOVERED'
   res.write('data: '+JSON.stringify(chunk({role:'assistant',content:answer}))+'\n\n')
   res.write('data: '+JSON.stringify(chunk({},'stop'))+'\n\n')

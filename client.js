@@ -16,9 +16,15 @@ window.__ModuleLoader__.load({
     const sectionLabel={...muted,display:'grid',gap:4,minWidth:0}
     const IDLE_MS=1350, ACTIVE_MS=750, UNAVAILABLE_MS=1750
     const templates=[['generic','通用（默认）'],['auto','按模型自动选（实验）'],['gpt','GPT / Codex'],['claude','Claude'],
-      ['deepseek','DeepSeek'],['gemini','Gemini']]
+      ['deepseek','DeepSeek'],['gemini','Gemini'],
+      ['grok','Grok'],['kimi','Kimi'],['mimo','MiMo'],['glm','GLM'],['qwen','Qwen'],['doubao','豆包 / Doubao'],['minimax','MiniMax']]
+    const editableProfiles=templates.filter(([id])=>id!=='auto').concat([['custom','自定义']])
+    const promptKeys={generic:'templateGeneric',gpt:'templateGpt',claude:'templateClaude',
+      deepseek:'templateDeepseek',gemini:'templateGemini',custom:'templateCustom',
+      'grok':'templateGrok','kimi':'templateKimi','mimo':'templateMimo','glm':'templateGlm','qwen':'templateQwen','doubao':'templateDoubao','minimax':'templateMinimax'}
+    const maxPrompt=2000
     const labels={RATE_LIMIT:'限流',QUOTA:'额度用尽',ACCOUNT_QUOTA:'账户额度用尽',TIMEOUT:'请求超时',TRANSPORT:'连接中断',SERVER:'服务端错误',EMPTY_RESPONSE:'空响应',STREAM_CLOSED:'响应流中断',AUTH:'认证失败',MISSING_CREDENTIAL:'没有可用凭据',INVALID_CREDENTIAL:'凭据不可用'}
-    const errors={'stale':'这次等待已结束或变化，请按当前状态操作。','queued-human':'还有排队消息，未取消或提交任何内容。','retry-after':'服务商给出的重试时间还没到。','catalog-unavailable':'暂时无法读取模型列表。','invalid-route':'该模型不可选，或者不支持本会话内容。','same-route':'请选择另一个模型。','no-queued-message':'原接力消息已不在队列，可复制说明后手动续跑。','host-rejected':'DSH 未能提交接力，已保留说明。','newer-work':'会话已有新活动，未提交旧接力。'}
+    const errors={'invalid-template':'这套自定义模板已不可用，请重新选择。','stale':'这次等待已结束或变化，请按当前状态操作。','queued-human':'还有排队消息，未取消或提交任何内容。','retry-after':'服务商给出的重试时间还没到。','catalog-unavailable':'暂时无法读取模型列表。','invalid-route':'该模型不可选，或者不支持本会话内容。','same-route':'请选择另一个模型。','no-queued-message':'原接力消息已不在队列，可复制说明后手动续跑。','host-rejected':'DSH 未能提交接力，已保留说明。','newer-work':'会话已有新活动，未提交旧接力。'}
     const routeError=code=>errors[code]||'操作没有完成，请看当前的会话状态。'
     async function request(session, query={}, action, signal, catalog=false) {
       const url=new URL('api/dsh-disconnect-relay',document.baseURI)
@@ -264,7 +270,7 @@ window.__ModuleLoader__.load({
         phase==='taking'||phase==='queued'?'正在交接，请稍候。':
         card?.retryAt&&seconds>0?seconds+' 秒后'+(card.kind==='failed'?'可手动重试':'重试'):'不会自动切换模型。'
       const targetIsCurrent=provider===data?.current?.provider&&model===data?.current?.model
-      const disabledSwitch=busy||!provider||!model||!actionable||targetIsCurrent||
+      const disabledSwitch=(template==='custom'&&data?.customTemplateAvailable!==true)||busy||!provider||!model||!actionable||targetIsCurrent||
         providerState!=='loaded'||modelState!=='loaded'
       const catalogBusy=providerState==='loading'||modelState==='loading'
       const catalogError=providerState==='error'?'暂时无法读取服务商列表。':modelState==='error'?'暂时无法读取这个服务商的模型列表。':''
@@ -318,7 +324,8 @@ window.__ModuleLoader__.load({
             ...models.map(m=>h('option',{key:m.id,value:m.id},m.name||m.id)))),
           h('label',{style:sectionLabel},'接力模板',h('select',{'aria-label':'接力模板',style:form,value:template,
             onFocus:pin,onChange:e=>{pin();setTemplate(e.target.value)}},
-            ...templates.map(([id,label])=>h('option',{key:id,value:id},label)))),
+            ...templates.map(([id,label])=>h('option',{key:id,value:id},label)),
+            data?.customTemplateAvailable||template==='custom'?h('option',{value:'custom',disabled:!data?.customTemplateAvailable},'自定义'):null)),
           h('div',{style:muted},'仅在你确认后切换。接力第一轮只读核对。'),
           error||catalogError?h('div',{role:'alert',style:{...muted,color:'#ffb795'}},error||catalogError):null,
           notice?h('div',{role:'status',style:muted},notice):null,
@@ -355,6 +362,7 @@ window.__ModuleLoader__.load({
       ['transientSeconds','临时失败重试间隔（秒）','num',5,1,3600],
       ['quotaRetries','额外重试次数','num',0,0,20,'填 0 沿用 DSH 或订阅插件的原有设置。'],
       ['quotaSeconds','额度用完重试间隔（秒）','num',300,5,86400],
+      ...Object.values(promptKeys).map(key=>[key,key,'prompt','']),
     ]
     const settingsCss=`
       [data-dsh-relay-settings] {
@@ -409,12 +417,23 @@ window.__ModuleLoader__.load({
         background:var(--dsw-alias-bg-layer-3, var(--relay-card));border:1px solid var(--relay-border);
         border-radius:var(--dsw-radius-md,8px);padding:4px 9px
       }
+      [data-dsh-relay-settings] .relay-prompt-code {
+        margin:0;max-height:220px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;
+        padding:8px;border-radius:8px;border:1px solid var(--relay-border);font:12px/1.55 ui-monospace,monospace
+      }
+      [data-dsh-relay-settings] .relay-prompt-editor {resize:vertical;min-height:110px;line-height:1.5}
       [data-dsh-relay-settings] .relay-settings-input {width:100%;min-width:0}
       [data-dsh-relay-settings] .relay-settings-number {width:84px}
       [data-dsh-relay-settings] .relay-settings-action {
         padding-inline:12px;cursor:pointer;background:transparent
       }
       [data-dsh-relay-settings] .relay-settings-action:not(:disabled):hover {background:var(--relay-hover)}
+      [data-dsh-relay-settings] .relay-support-link {
+        display:inline-flex;align-items:center;justify-content:center;text-decoration:none
+      }
+      [data-dsh-relay-settings] .relay-support-link:focus-visible {
+        outline:2px solid var(--relay-focus);outline-offset:2px
+      }
       [data-dsh-relay-settings] .relay-settings-primary {
         background:var(--relay-primary);color:var(--relay-primary-text);border-color:transparent;font-weight:620
       }
@@ -436,7 +455,7 @@ window.__ModuleLoader__.load({
       [data-dsh-relay-settings] .relay-settings-switch[aria-checked="true"] .relay-settings-thumb {
         transform:translateX(16px);background:var(--relay-primary-text)
       }
-      [data-dsh-relay-settings] :is(button,input,summary):focus-visible {
+      [data-dsh-relay-settings] :is(button,input,summary,select,textarea):focus-visible {
         outline:2px solid var(--relay-focus);outline-offset:2px
       }
       [data-dsh-relay-settings] :is(button,input):disabled {cursor:default;opacity:.54}
@@ -473,6 +492,11 @@ window.__ModuleLoader__.load({
       const [,,kind,,min,max]=field
       if(kind==='list')return {value:uniqueIds(raw)}
       if(kind==='bool')return {value:raw===true}
+      if(kind==='prompt'){
+        if(raw.length>maxPrompt||/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(raw))
+          return {error:'提示词最多 2,000 个字符，不能包含不可见控制字符。'}
+        return {value:raw.replace(/\r\n?/g,'\n').trim()}
+      }
       if(kind==='text')return raw.length<=512?{value:raw}:{error:'已选的来源 ID 合计超过 512 个字符，请减少选择。'}
       const value=Number(raw)
       if(String(raw).trim()===''||!Number.isInteger(value)||value<min||value>max)
@@ -483,8 +507,9 @@ window.__ModuleLoader__.load({
     function SourcePicker({title,list,status,selected,onChange,disabled,reload,retry=false,error}){
       const [query,setQuery]=R.useState(''),[typed,setTyped]=R.useState(''),[problem,setProblem]=R.useState('')
       const needle=query.trim().toLowerCase(), checked=new Set(selected)
-      const activeIds=new Set(list.map(x=>x.id)), ready=status==='ready'
-      const options=list.filter(x=>sourceMatches(x,needle))
+      const cached=list!==null, entries=list??[]
+      const activeIds=new Set(entries.map(x=>x.id)), ready=status==='ready'
+      const options=entries.filter(x=>sourceMatches(x,needle))
       const missing=ready?selected.filter(id=>!activeIds.has(id)):[]
       function toggle(id){
         setProblem('')
@@ -507,12 +532,13 @@ window.__ModuleLoader__.load({
         sub(retry?'只选要自定义重试的普通 API。订阅来源请保留原来的重试设置。':'常用来源排在接力列表前面。其他来源可以展开选择。这里不会改变重试设置。'),
         h('input',{type:'search',className:'relay-settings-input',placeholder:'搜索来源名称或 ID','aria-label':'搜索'+title,value:query,
           onKeyDown:e=>{if(e.key==='Enter')e.preventDefault()},onChange:e=>setQuery(e.target.value)}),
-        status==='error'?h('div',{role:'alert'},'来源列表暂时无法读取，已选项仍保留。'):!ready?sub('正在读取 DSH 来源…'):
-          !list.length?sub('DSH 暂无可用来源。'):!options.length?sub('没有匹配的来源。'):
+        status==='error'?h('div',{role:'alert'},cached?'刷新失败，下方是上次成功读取的列表，已选项仍保留。':'来源列表暂时无法读取，已选项仍保留。'):
+          !ready?sub('正在读取 DSH 来源…'):null,
+        !cached?null:!entries.length?sub(ready?'DSH 暂无可用来源。':'上次读取时没有可用来源。'):!options.length?sub('没有匹配的来源。'):
           h('div',{className:'relay-sources-scroll'},...options.map(x=>{
             const unsupported=retry&&!validRetryId(x.id)
             return h('button',{key:x.id,type:'button',role:'switch','aria-checked':checked.has(x.id),
-              'aria-label':x.name===x.id?x.id:x.name+' · '+x.id,disabled:disabled||unsupported,
+              'aria-label':x.name===x.id?x.id:x.name+' · '+x.id,disabled:disabled||unsupported||(!ready&&!checked.has(x.id)),
               className:'relay-sources-option',onClick:()=>toggle(x.id)},
               h('span',{style:{minWidth:0,overflowWrap:'anywhere'}},x.name,x.name!==x.id?sub(x.id):null,unsupported?sub('此 ID 不支持自定义重试。'):null),
               h('span',{className:'relay-settings-switch','aria-hidden':true,'aria-checked':checked.has(x.id)},h('span',{className:'relay-settings-thumb'})))
@@ -529,6 +555,184 @@ window.__ModuleLoader__.load({
           problem?h('div',{className:'relay-settings-error',role:'alert'},problem):null):null,
         error?h('div',{className:'relay-settings-error',role:'alert'},error):null)
     }
+    function PromptEditor({value,onChange,disabled,fieldErrors}) {
+      const [profile,setProfile]=R.useState('generic'),[edit,setEdit]=R.useState('')
+      const [opened,setOpened]=R.useState(false),[retry,setRetry]=R.useState(0)
+      const [loaded,setLoaded]=R.useState(null),[preview,setPreview]=R.useState(null)
+      const previewRequest=R.useRef(null)
+      const key=promptKeys[profile], body=value(key)
+      R.useEffect(()=>{
+        if(!opened||loaded?.presets)return
+        const ctl=new AbortController()
+        setLoaded(null)
+        request(null,{action:'settings-templates'},null,AbortSignal.any([ctl.signal,AbortSignal.timeout(4000)]))
+          .then(x=>{if(!ctl.signal.aborted)setLoaded(x?.ok&&x.presets&&x.editable?x:{error:true})})
+          .catch(()=>{if(!ctl.signal.aborted)setLoaded({error:true})})
+        return()=>ctl.abort()
+      },[opened,retry])
+      R.useEffect(()=>()=>previewRequest.current?.abort(),[])
+      const clearPreview=()=>{previewRequest.current?.abort();setPreview(null)}
+      const change=next=>{clearPreview();onChange(key,next)}
+      async function showPreview(){
+        clearPreview()
+        const ctl=new AbortController()
+        previewRequest.current=ctl
+        setPreview({profile,body,pending:true})
+        try{
+          const response=await request(null,{action:'settings-template-preview'},{profile,override:body.trim()},AbortSignal.any([ctl.signal,AbortSignal.timeout(4000)]))
+          if(!ctl.signal.aborted)setPreview({profile,body,text:response?.ok&&typeof response.text==='string'?response.text:null})
+        }catch{if(!ctl.signal.aborted)setPreview({profile,body,text:null})}
+      }
+      const visiblePreview=preview?.profile===profile&&preview?.body===body?preview:null
+      const button=(label,click,off=false)=>h('button',{type:'button',className:'relay-settings-action',disabled:off,onClick:click},label)
+      const sub=text=>h('div',{className:'relay-settings-sub'},text)
+      const pre=(label,text)=>h('pre',{'aria-label':label,className:'relay-prompt-code',tabIndex:0},text)
+      return h('details',{className:'relay-settings-card',onToggle:e=>{
+        const open=e.currentTarget.open
+        setOpened(open)
+        if(!open)clearPreview()
+      }},
+        h('summary',{className:'relay-settings-summary'},'高级：接力提示词'),
+        !opened?null:h('div',{className:'relay-settings-row','data-relay-wide':'',role:'group','aria-label':'接力提示词设置'},
+          sub('可改接手指令。工具记录由插件填入，接力首轮的只读限制不变。修改后统一保存。'),
+          h('label',{className:'relay-settings-label'},'模板',h('select',{className:'relay-settings-input','aria-label':'查看哪套模板',value:profile,
+            onChange:e=>{clearPreview();setProfile(e.target.value);setEdit('')}},
+            ...editableProfiles.map(([id,label])=>h('option',{key:id,value:id},label)))),
+          !loaded?sub('正在读取模板…'):loaded.error?
+            h('div',{role:'alert'},'暂时无法读取模板。 ',button('重新读取模板',()=>setRetry(x=>x+1))):h(R.Fragment,null,
+            edit===profile?h('textarea',{className:'relay-settings-input relay-prompt-editor','aria-label':'接力指令',value:body,
+              maxLength:maxPrompt,disabled,onChange:e=>change(e.target.value),rows:5}):
+              body.trim()?pre('当前接力指令',body):profile==='custom'?sub('还没有自定义模板。保存后可在接力卡上选择「自定义」。'):
+                pre('内置接力模板',loaded.presets[profile]),
+            fieldErrors[key]?h('div',{className:'relay-settings-error',role:'alert'},fieldErrors[key]):null,
+            edit===profile?sub(String(body.length)+' / '+maxPrompt+' 字符'):null,
+            h('div',{className:'relay-settings-bar-buttons'},
+              edit!==profile?button(body.trim()?'编辑':profile==='custom'?'新建自定义模板':'复制并编辑',()=>{
+                if(!body&&profile!=='custom')change(loaded.editable[profile]);setEdit(profile)
+              },disabled):null,
+              body&&profile!=='custom'?button('恢复内置模板',()=>{change('');setEdit('')},disabled):null,
+              body&&profile==='custom'?button('清除自定义模板',()=>{change('');setEdit('')},disabled):null,
+              button('预览发送内容',showPreview,!!fieldErrors[key]||!!visiblePreview?.pending||profile==='custom'&&!body.trim())),
+            body&&profile!=='custom'?h('details',null,h('summary',null,'查看内置原文'),pre('内置原文',loaded.presets[profile])):null,
+            visiblePreview?h('div',{role:'region','aria-label':'接力预览'},
+              sub('模拟工具记录，用来展示发送格式。不会发送给模型。'),
+              visiblePreview.pending?sub('生成预览中…'):visiblePreview.text?pre('模拟接力通知',visiblePreview.text):
+                h('div',{role:'alert'},'预览生成失败，请重试。')):null)))
+    }
+    const relayVersion='0.3.9'
+    const backendReportSchema='dsh-disconnect-relay/diagnostics-v1'
+    const localReportSchema='dsh-disconnect-relay/diagnostics-local-v1'
+    function diagnosticAttempt(signal){
+      // Some transports may ignore AbortSignal. Bound the complete read, including JSON parsing.
+      return new Promise((resolve,reject)=>{
+        if(signal.aborted){reject(signal.reason);return}
+        const cleanup=()=>signal.removeEventListener('abort',aborted)
+        const aborted=()=>{cleanup();reject(signal.reason)}
+        signal.addEventListener('abort',aborted,{once:true})
+        request(null,{action:'support-diagnostics'},null,signal,true).then(
+          value=>{cleanup();resolve(value)},error=>{cleanup();reject(error)},
+        )
+      })
+    }
+    async function loadDiagnostic(lifetime){
+      const attempts=[]
+      for(let n=0;n<2;n++){
+        if(lifetime.aborted)return null
+        const deadline=AbortSignal.timeout(5000)
+        const signal=AbortSignal.any([lifetime,deadline])
+        let failure, retryable=false
+        try{
+          const {status,body}=await diagnosticAttempt(signal)
+          if(lifetime.aborted)return null
+          if(status>=200&&status<300&&body?.ok===true&&body.report?.schema===backendReportSchema)
+            return {report:body.report}
+          failure=status>=200&&status<300?{kind:'invalid-response'}:{kind:'http',status}
+          retryable=status===408||status===429||status>=500
+        }catch{
+          if(lifetime.aborted)return null
+          failure={kind:deadline.aborted?'timeout':'transport'}
+          retryable=true
+        }
+        attempts.push(failure)
+        if(!retryable||n===1)return {attempts}
+        await catalogPause(350,lifetime)
+      }
+      return null
+    }
+    function localDiagnostic(attempts,settings){
+      const count=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max?x:null
+      // Never include values from the draft, names, request errors, or free text in the fallback.
+      const bool=x=>typeof x==='boolean'?x:null
+      return {
+        schema:localReportSchema,
+        relay:relayVersion,
+        complete:false,
+        unavailable:['dsh','node','platform','arch','recentEvents',...(!settings?['settings']:[])],
+        attempts,
+        settings:settings?{
+          enabled:bool(settings.enabled),showComposerButton:bool(settings.showComposerButton),
+          promptSeconds:count(settings.promptSeconds,1,600),
+          favoriteSourceCount:Array.isArray(settings.favoriteProviders)?Math.min(500,uniqueIds(settings.favoriteProviders).length):null,
+          retrySourceCount:typeof settings.retryProviders==='string'?Math.min(500,retryIds(settings.retryProviders).length):null,
+          customTransient:bool(settings.customTransient),
+          transientRetries:count(settings.transientRetries,0,20),transientSeconds:count(settings.transientSeconds,1,3600),
+          quotaRetries:count(settings.quotaRetries,0,20),quotaSeconds:count(settings.quotaSeconds,5,86400),
+          hasCustomTemplate:typeof settings.templateCustom==='string'?!!settings.templateCustom.trim():null,
+        }:null,
+      }
+    }
+    const feedbackUrl='https://github.com/ChreeTina/dsh-disconnect-relay/issues/new'
+    function SupportDiagnostics({formScope}) {
+      const [report,setReport]=R.useState(null),[busy,setBusy]=R.useState(false),[status,setStatus]=R.useState('')
+      const running=R.useRef(null), mounted=R.useRef(true)
+      R.useEffect(()=>{
+        mounted.current=true
+        return()=>{mounted.current=false;running.current?.abort()}
+      },[])
+      async function generate(){
+        if(running.current)return
+        const ctl=new AbortController()
+        running.current=ctl
+        setStatus('');setBusy(true);setReport(null)
+        try{
+          const result=await loadDiagnostic(ctl.signal)
+          if(ctl.signal.aborted||!result)return
+          let saved
+          if(!result.report){
+            try{const snap=formScope.getSnapshot();if(snap?.status==='ready')saved=snap.value}catch{}
+          }
+          const payload=result.report??localDiagnostic(result.attempts,saved)
+          setReport(JSON.stringify(payload,null,2)+'\n')
+          setStatus(result.report?'诊断已生成。':'未能读取后端诊断。已生成简要报告，不含 DSH 运行环境和近期故障记录。')
+        }catch{if(!ctl.signal.aborted)setStatus('暂时无法生成诊断，请重试。')}
+        finally{if(running.current===ctl){running.current=null;if(!ctl.signal.aborted)setBusy(false)}}
+      }
+      async function copy(){
+        try{
+          await navigator.clipboard.writeText(report)
+          if(mounted.current)setStatus('诊断已复制。')
+        }catch{if(mounted.current)setStatus('剪贴板不可用。可下载报告，或选中下方内容手动复制。')}
+      }
+      function download(){
+        const url=URL.createObjectURL(new Blob([report],{type:'application/json;charset=utf-8'}))
+        const link=document.createElement('a')
+        link.href=url;link.download='dsh-disconnect-relay-diagnostics.json'
+        document.body.appendChild(link)
+        try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+      }
+      const btn=(label,onClick,disabled=false)=>h('button',{type:'button',className:'relay-settings-action',onClick,disabled},label)
+      return h('section',{className:'relay-settings-card','aria-label':'支持诊断'},
+        h('div',{className:'relay-settings-row','data-relay-wide':''},
+          h('div',{className:'relay-settings-head'},h('h4',null,'支持诊断'),
+            h('p',{className:'relay-settings-sub'},'生成报告后可以先查看，再复制或下载。报告只含版本、设置摘要和近期故障状态，不含账号、密钥、对话或文件路径。')),
+          h('div',{className:'relay-settings-bar-buttons'},
+            btn(busy?'生成中…':'生成诊断',generate,busy),
+            h('a',{href:feedbackUrl,target:'_blank',rel:'noopener noreferrer',className:'relay-settings-action relay-support-link'},'反馈问题'),
+            report?btn('复制报告',copy):null,report?btn('下载报告',download):null),
+          h('p',{className:'relay-settings-sub'},'反馈问题会打开 GitHub，不会自动上传报告。'),
+          status?h('p',{role:'status',className:'relay-settings-sub'},status):null,
+          report?h('pre',{'aria-label':'诊断报告',className:'relay-prompt-code',tabIndex:0},report):null))
+    }
     function Settings({formScope}) {
       const subscribe=R.useCallback(listener=>formScope.subscribe(listener),[formScope])
       const snapshot=R.useCallback(()=>formScope.getSnapshot(),[formScope])
@@ -539,15 +743,17 @@ window.__ModuleLoader__.load({
         setDraft(null);setMessage(null);setBusy(false);pending.current=false
         return()=>{generation.current++}
       },[formScope])
-      const [catalog,setCatalog]=R.useState({list:[],status:'loading'})
+      const [catalog,setCatalog]=R.useState(null)
       const [revision,setRevision]=R.useState(0)
       const reload=()=>setRevision(x=>x+1)
       const check=R.useRef(null)
       R.useEffect(()=>{
         const ctl=new AbortController()
-        setCatalog({list:[],status:'loading'})
+        setCatalog(old=>({scope:formScope,list:old?.scope===formScope?old.list:null,status:'loading'}))
         localSources(ctl.signal).then(list=>{
-          if(!ctl.signal.aborted)setCatalog({list:list||[],status:list?'ready':'error'})
+          if(!ctl.signal.aborted)setCatalog(old=>({
+            scope:formScope,list:list??(old?.scope===formScope?old.list:null),status:list?'ready':'error',
+          }))
         })
         return()=>ctl.abort()
       },[formScope,revision])
@@ -634,7 +840,8 @@ window.__ModuleLoader__.load({
       }
       const value=key=>Object.hasOwn(raw,key)?raw[key]:baseline[key]
       const ids=retryIds(value('retryProviders'))
-      const pick=(key,title,retry=false)=>h(SourcePicker,{title,...catalog,disabled,reload,retry,key:sectionId+key,
+      const currentCatalog=catalog?.scope===formScope?catalog:{list:null,status:'loading'}
+      const pick=(key,title,retry=false)=>h(SourcePicker,{title,list:currentCatalog.list,status:currentCatalog.status,disabled,reload,retry,key:sectionId+key,
         selected:retry?ids:value(key),onChange:xs=>update(settingFields.find(x=>x[0]===key),retry?xs.join(','):xs),error:fieldErrors[key]})
       const field=(item)=>{
         const [key,label,kind,,min,max,description]=item
@@ -690,7 +897,9 @@ window.__ModuleLoader__.load({
             ...settingFields.slice(5,8).map(field),
             h('div',{className:'relay-settings-title'},retryTitle('额度用完时重试',mode(Number(value('quotaRetries'))>0,value('quotaRetries'),value('quotaSeconds'))),
               h('p',{className:'relay-settings-sub'},'API 或订阅额度耗尽后，系统会按当前重试设置等待并自动重试。若部分「订阅接入插件」已安排重试，接力卡只显示剩余等待时间，不另行重试。')),
-            ...settingFields.slice(8).map(field)),
+            ...settingFields.slice(8,10).map(field)),
+          h(PromptEditor,{key:sectionId+'-prompts',value,disabled,fieldErrors,onChange:(key,body)=>update(settingFields.find(x=>x[0]===key),body)}),
+          h(SupportDiagnostics,{key:sectionId+'-support',formScope}),
           h('footer',{className:'relay-settings-bar'},
             h('div',{role:'status',className:'relay-settings-message relay-settings-sub'+(type?' relay-settings-'+type:'')},state),
             h('div',{className:'relay-settings-bar-buttons'},

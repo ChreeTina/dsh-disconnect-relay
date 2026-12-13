@@ -28,7 +28,7 @@ dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.9.tgz"
 | --- | --- |
 | Web `0.2.2-rc.5`、`0.3.0-rc.1` | 安装、诊断超时后重试、简要报告下载、列表刷新失败后的保留与恢复。 / Install, diagnostic retry, partial report download, and list retention and recovery. |
 | Windows Desktop `0.2.2-rc.5` | 隔离配置验证桌面转发与诊断重试；合装 `dsh-codex-subscription@3.3.0` 和 `dsh-plugin-subscriptions@0.10.0` 时能读取来源。 / Desktop forwarding and diagnostic retry in an isolated profile; source listing with the two named subscription plugins loaded. |
-| Web `0.2.3-alpha.4`、`0.3.0-alpha.1` | 安装清单接受这两个版本；v0.3.9 未重跑同样的界面检查。 / Accepted by the package manifest; the v0.3.9 UI checks were not repeated on these builds. |
+| Web `0.2.3-alpha.4`、`0.3.0-alpha.1` | 两版均安装并启动；设置、来源、模板、诊断四个接口和未授权访问检查各通过 5 项。浏览器流程尚未完整跑通。 / Both installed and started; five checks per version passed for settings, sources, templates, diagnostics and unauthenticated access. Full browser flows remain unverified. |
 
 使用模拟模型接口测试，没有用真实订阅账号或付费 API。模板是面向模型系列的预设，不是各款模型的接力效果测评。
 

@@ -40,9 +40,9 @@ Tests used simulated model endpoints, not live subscription accounts or paid API
 
 ## 插件混装 / Co-installation
 
-在 Windows 桌面版 `0.2.2-rc.5` 上，与订阅接入插件一起测试了模型来源列表，未发现兼容性问题。
+断线接力与上下文管理、聊天导入、插件市场、订阅接入等插件一同安装时，未发现安装冲突。
 
-On Windows Desktop `0.2.2-rc.5`, the model source list worked with subscription integration plugins installed.
+No installation conflicts were found when Disconnect Relay was installed alongside plugins for context management, chat import, the plugin marketplace, and subscription integration.
 
 ## 诊断报告 / Diagnostic reports
 

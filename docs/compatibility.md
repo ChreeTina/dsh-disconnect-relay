@@ -40,9 +40,9 @@ Tests used simulated model endpoints, not live subscription accounts or paid API
 
 ## 插件混装 / Co-installation
 
-以上四个 Web 版本均已完成插件混装；桌面版已备好两组测试配置。
+在 Windows 桌面版 `0.2.2-rc.5` 上，与订阅接入插件一起测试了模型来源列表，未发现兼容性问题。
 
-Mixed-plugin installation is complete on all four Web versions above; two Desktop test profiles are ready.
+On Windows Desktop `0.2.2-rc.5`, the model source list worked with subscription integration plugins installed.
 
 ## 诊断报告 / Diagnostic reports
 

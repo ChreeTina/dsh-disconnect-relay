@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [Installation and compatibility](docs/compatibility.md)
 
-When a request fails halfway through a task, you can let DSH retry with the counts and delays you set, or hand the work in progress to another model in the same conversation.
+If you lose your connection, hit a rate limit, or run out of quota, you can switch models in the same DSH chat. Instead of sending just “continue,” Disconnect Relay tells the new model what’s already done and what still needs checking so it can pick up the original plan. If you’d rather stay with the current model, you can adjust DSH’s default retry count and the delay between retries in seconds.
 
 ## After a failed request
 

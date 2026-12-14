@@ -44,6 +44,10 @@ Tests used simulated model endpoints, not live subscription accounts or paid API
 
 No installation conflicts were found when Disconnect Relay was installed alongside plugins for context management, chat import, the plugin marketplace, and subscription integration.
 
+DSH Web `0.3.0-rc.1` 混装后，模型请求失败时，输入框旁正常显示接力入口和重试倒计时。如果页面弹出账单兼容性提示，先关闭提示，再打开接力卡。
+
+In the mixed setup on DSH Web `0.3.0-rc.1`, the relay button and retry countdown appeared after a model request failed. If the billing compatibility dialog opens, dismiss it before opening the relay card.
+
 ## 诊断报告 / Diagnostic reports
 
 如果第一次读取诊断超时，插件会重试一次。后端仍不可用时，可下载简要报告；报告会标明缺少运行环境与近期故障记录。

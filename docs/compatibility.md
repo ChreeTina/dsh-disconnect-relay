@@ -41,9 +41,7 @@ Linux 上通过 42 项单元测试；Web 接力使用本地模拟模型。 / 42 
 
 No installation conflicts were found when Disconnect Relay was installed alongside plugins for context management, chat import, the plugin marketplace, and subscription integration.
 
-DSH Web `0.3.0-rc.1` 混装后，模型请求失败时，输入框旁正常显示接力入口和重试倒计时。如果页面弹出账单兼容性提示，先关闭提示，再打开接力卡。
-
-In the mixed setup on DSH Web `0.3.0-rc.1`, the relay button and retry countdown appeared after a model request failed. If the billing compatibility dialog opens, dismiss it before opening the relay card.
+DSH Web `0.3.0-rc.1` 混装复测：模拟请求限流后，接力卡正常显示，确认换模后由备用模型接手。 / In a mixed Web setup, the relay card appeared after a simulated rate limit, and the backup model took over after confirmation.
 
 ## 诊断报告 / Diagnostic reports
 

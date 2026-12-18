@@ -26,17 +26,14 @@ dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.9.tgz"
 
 | DSH | 验证内容 / Checks |
 | --- | --- |
-| Web `0.2.2-rc.5`、`0.3.0-rc.1` | 安装、诊断超时后重试、简要报告下载、列表刷新失败后的保留与恢复。 / Install, diagnostic retry, partial report download, and list retention and recovery. |
+| Web `0.2.2-rc.5`、`0.3.0-rc.1` | 安装、诊断重试、简要报告下载、列表保留与恢复。 / Install, diagnostic retry, partial report download, and list retention and recovery. |
+| Web `0.3.0-rc.1`（12 月 18 日复测） | 继续等待、换模型接力、首轮写入拦截、设置保存。 / Wait on the current model, switch models, block first-turn writes, and save settings. |
 | Windows Desktop `0.2.2-rc.5` | 隔离配置验证桌面转发与诊断重试；合装 `dsh-codex-subscription@3.3.0` 和 `dsh-plugin-subscriptions@0.10.0` 时能读取来源。 / Desktop forwarding and diagnostic retry in an isolated profile; source listing with the two named subscription plugins loaded. |
-| Web `0.2.3-alpha.4`、`0.3.0-alpha.1` | 两版均安装并启动；设置、来源、模板、诊断四个接口和未授权访问检查各通过 5 项。浏览器流程尚未完整跑通。 / Both installed and started; five checks per version passed for settings, sources, templates, diagnostics and unauthenticated access. Full browser flows remain unverified. |
+| Web `0.2.3-alpha.4`、`0.3.0-alpha.1` | 两版均安装并启动；设置、来源、模板、诊断四个接口和未授权访问检查各通过 5 项。/ Both installed and started; five checks per version passed for settings, sources, templates, diagnostics and unauthenticated access. |
 
-另在 Colab Linux（Node.js `22.23.5`、T4 实例）通过 42 项单元测试。这部分未启动 DSH 宿主，测试本身在 CPU 上执行。
+Linux 上通过 42 项单元测试；Web 接力使用本地模拟模型。 / 42 unit tests passed on Linux. Web handoffs used local mock models.
 
-Colab Linux passed 42 unit tests on Node.js `22.23.5` in a T4 runtime. These CPU tests did not start a DSH host.
-
-使用模拟模型接口测试，没有用真实订阅账号或付费 API。模板是面向模型系列的预设，不是各款模型的接力效果测评。
-
-Tests used simulated model endpoints, not live subscription accounts or paid APIs. The template list describes the presets included, not benchmark results for individual models.
+**新宿主（未发布候选） / Newer hosts (unreleased candidate)**：`0.3.0-rc.2`、`rc.3`、`rc.4` 的 Web 测试通过等待、换模和首轮写入拦截。市场版 v0.3.9 的安装范围仍到 `rc.1`。 / Web tests passed for waiting, model handoff, and blocking first-turn writes. The published v0.3.9 package still declares support through `rc.1`.
 
 ## 插件混装 / Co-installation
 

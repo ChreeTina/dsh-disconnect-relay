@@ -52,6 +52,7 @@ while(Date.now()<deadline&&!socket){
   if(!socket)await delay(1000)
 }
 assert.ok(socket,'native app not available: '+stage)
+if(process.env.RELAY_MODE==='bare'){console.log('Clean native host, no Relay or community installs.');process.exit(0)}
 console.log('Native Electron product window ready; installing candidate with Desktop plugin manager.')
 const exp=`(async()=>{
   const method='pluginManager/installBundle',id=crypto.randomUUID();

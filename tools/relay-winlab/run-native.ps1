@@ -42,15 +42,21 @@ try {
   $env:RELAY_FIXTURE_DIR=$fixture
   $overlay=[IO.File]::ReadAllText((Join-Path $base 'test/mock-overlay.yml'))
   if([regex]::Matches($overlay,'baseURL: http://127.0.0.1:37921/(old|new)/v1').Count -ne 2){throw 'Unexpected fixture'}
-  $overlay+="`n- id: dsh-daruma`n  config:`n    channels: []`n"
+  # A has a visible deterministic backoff; provider retryAfter is not always forwarded by vintage hosts.
+  $expectedLine='      relay-old:'
+  if([regex]::Matches($overlay,$expectedLine).Count -ne 1){throw 'Cannot scope mock retry policy'}
+  $overlay=$overlay.Replace($expectedLine, $expectedLine+"`n        retryPolicy:`n          mode: normal`n          maxRetries: 1`n          retryableCodes: [RATE_LIMIT]`n          backoff: {initialDelayMs: 30000, maxDelayMs: 45000, jitterRatio: 0}")
+  if ($env:RELAY_MODE -ne 'bare') { $overlay+="`n- id: dsh-daruma`n  config:`n    channels: []`n" }
   [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
-  $mock=Start-Process -FilePath 'node.exe' -ArgumentList ('"'+(Join-Path $base 'test/mock-provider.mjs')+'"') -WorkingDirectory $work -PassThru
+  $mock=Start-Process -FilePath 'node.exe' -ArgumentList ('"'+(Join-Path $PSScriptRoot 'mock-historical.mjs')+'"') -WorkingDirectory $work -PassThru
   $p=Start-Process -FilePath 'cmd.exe' -ArgumentList @('/d','/c','pnpm.cmd --dir apps/desktop run start') -WorkingDirectory (Get-Location).Path -RedirectStandardOutput "$work/desktop.out" -RedirectStandardError "$work/desktop.err" -PassThru
   try {
     $env:RELAY_DESKTOP_TAR=$tarPath
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'install-on-desktop.mjs'),$scheme)
+    if ($env:RELAY_MODE -ne 'bare') {
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'probe.mjs'),$Version,'0.3.10',$scheme,(Join-Path $env:RUNNER_TEMP 'relay-native-proof.json'))
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'mix-managed.mjs'),$Version,'install')
+    }
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'perform-handoff.mjs'),$Version)
     [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'relay-handoff-passed'),$Version)
 

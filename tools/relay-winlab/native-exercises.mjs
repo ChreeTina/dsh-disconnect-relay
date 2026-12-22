@@ -1,6 +1,7 @@
 // Optional Desktop exercises. Pass a Playwright Page attached to the existing Electron
 // app and an isolated, normally initialized workspace. Do not launch another browser.
 import assert from 'node:assert/strict'
+import {journal} from './journal.mjs'
 import {nativeGate} from './probe.mjs'
 export const testedPackageNames=['dsh-codex-subscription','dsh-plugin-subscriptions','dsh-context','dsh-chat-import','dshmarket','dsh-llm-retry-settings','dsh-daruma','dsh-better-sidebar','dsh-cost-meter','dsh-client-auto-continue']
 const suffix=name=>testedPackageNames.find(pkg=>name===pkg||name.startsWith(pkg+'/'))
@@ -102,7 +103,8 @@ export async function switchOnce(page,observeActive){
   assert.equal(calls.filter(x=>x.side==='new'&&x.relay&&x.claudeTemplate&&x.mode==='quota').length,1)
   return {oldRequests:1,newRequests:1,template:'claude',confirmed:true,observationAfterHandoffMs:6000}
 }
-export async function waitStop(page){
+export async function waitStop(page,bare=false){
+  let prompt
   await guard(page)
   const editor=page.locator('[data-composer-input=true][contenteditable=true]')
   const send=page.getByRole('button',{name:/^(Send message|发送消息)$/})
@@ -110,32 +112,62 @@ export async function waitStop(page){
   const dialog=page.getByRole('dialog',{name:'断线接力',exact:true})
   const stats=async mode=>{
     const r=await fetch('http://127.0.0.1:37921/test/stats',{signal:AbortSignal.timeout(2500)})
-    assert.equal(r.status,200);return (await r.json()).filter(x=>x.mode===mode)
+    assert.equal(r.status,200);const calls=await r.json();return mode?calls.filter(x=>x.mode===mode):calls
   }
   async function start(mode){
     assert.equal((await stats(mode)).length,0)
     await page.getByRole('button',{name:/^(New session|新建会话|新会话)$/}).first().click()
     await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
     const msg='RELAY_'+mode.toUpperCase()+' '+Date.now()
+    prompt=msg
     for(let i=0;i<5;i++){await editor.fill(msg);await page.waitForTimeout(140);if(await send.isEnabled()&&await editor.innerText()===msg)break}
     await send.click()
     await page.waitForTimeout(300)
     const title=page.getByText(msg,{exact:true}).first()
+    if(bare){
+      if(await title.isVisible())await title.click()
+      for(let i=0;i<90;i++){
+        const j=await journal(prompt)
+        const retry=j.find(x=>x.type==='llm/retry')
+        if(retry){assert.ok(retry.delayMs>0);return Math.ceil(retry.delayMs/1000)}
+        await page.waitForTimeout(150)
+      }
+      throw Error('No native retry scheduled on clean host')
+    }
     if(!await chip.isVisible() && await title.isVisible())await title.click()
     await chip.waitFor({state:'visible',timeout:35000})
     if(!await dialog.isVisible())await chip.click()
+    const status=dialog.getByText(/^\d+ 秒后重试$/)
+    await status.waitFor({state:'visible',timeout:7000})
+    const remaining=parseInt(await status.innerText(),10)
+    assert.ok(remaining>0&&remaining<=90,'Expected a live scheduled retry')
+    console.log('Visible scheduled retry:',JSON.stringify({mode,remaining,atMs:Date.now()}))
     await dialog.getByRole('button',{name:'继续等待',exact:true}).click()
     await dialog.waitFor({state:'hidden',timeout:5000})
+    return remaining
   }
-  await start('wait') // A advertises a 45s Retry-After.
-  const stop=page.getByRole('button',{name:/^(Stop generating|停止生成)$/})
-  await stop.click()
-  await stop.waitFor({state:'hidden',timeout:12000})
-  await page.waitForTimeout(48000)
-  assert.deepEqual((await stats('wait')).map(x=>x.side),['old'])
-  console.log('Native Windows user stop: one ordinary click, A1/B0 beyond the 45s retry deadline.')
+  const beforeRecover=(await stats()).length
   await start('recover') // A advertises 5s, then returns a real completion.
-  await page.getByText('OLD ROUTE RECOVERED',{exact:true}).waitFor({state:'visible',timeout:30000})
-  assert.deepEqual((await stats('recover')).map(x=>x.side),['old','old'])
+  await page.getByText('OLD ROUTE RECOVERED',{exact:true}).waitFor({state:'visible',timeout:95000})
+  assert.deepEqual((await stats()).slice(beforeRecover).map(x=>[x.side,x.mode]),[['old','recover'],['old','recover']])
   console.log('Native Windows continue waiting: A2/B0; response visible.')
+  const beforeStop=(await stats()).length
+  const delay=await start('wait') // Observe host countdown, not just upstream Retry-After.
+  const stop=page.getByRole('button',{name:/^(Stop generating|停止生成)$/})
+  const prior=(await stats()).slice(beforeStop).map(x=>[x.side,x.mode])
+  console.log('Stop immediately before click:',JSON.stringify({atMs:Date.now(),prior,enabled:await stop.isEnabled(),visible:await stop.isVisible()}))
+  assert.deepEqual(prior,[['old','wait']],'first retry already started before Stop was pressed')
+  await stop.click()
+  console.log('Stop click returned:',JSON.stringify({atMs:Date.now(),requests:(await stats()).slice(beforeStop).map(x=>[x.side,x.mode])}))
+  await stop.waitFor({state:'hidden',timeout:12000})
+  console.log('Stop no longer displayed:',JSON.stringify({atMs:Date.now(),sendVisible:await send.isVisible()}))
+  await page.waitForTimeout((delay+3)*1000)
+  console.log('Final complete requests after Stop:',JSON.stringify((await stats()).slice(beforeStop).map(x=>({atMs:x.atMs,mode:x.mode,side:x.side}))))
+  const events=await journal(prompt)
+  console.log('Native journal (timing and terminal status only):',JSON.stringify(events))
+  assert.ok(events.some(e=>e.type==='llm/retry'&&e.delayMs>0))
+  assert.ok(events.some(e=>e.type==='turn/end'&&e.reason==='aborted'),'native turn did not finish aborted')
+  assert.equal(events.filter(e=>e.type==='llm/retry-started').length,0)
+  assert.deepEqual((await stats()).slice(beforeStop).map(x=>[x.side,x.mode]),[['old','wait']])
+  console.log('Native Windows user stop: one ordinary click, A1/B0 beyond the observed retry deadline.')
 }

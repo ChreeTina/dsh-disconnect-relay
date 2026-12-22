@@ -50,7 +50,7 @@ try{
  for(let i=0;i<55;i++){
    const r=await sanitized('pluginManager/listBundles',{}).catch(()=>({http:0,code:'renderer-loading'}))
    const summary=JSON.stringify(r);if(summary!==prev){console.log('Native host after reload:',summary);prev=summary}
-   if(r.ok&&r.array){ready=true;break}
+   if(r.ok&&r.array){assert.equal(r.listed,process.env.RELAY_MODE!=='bare','Relay presence did not match control');ready=true;break}
    await page.waitForTimeout(950)
  }
  assert.ok(ready,'host management RPC did not resume after reloading')
@@ -84,9 +84,11 @@ try{
  if(await fresh.isVisible())await fresh.click()
  await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
  const observe=()=>execFileSync(process.execPath,[fileURLToPath(new URL('./mix-managed.mjs',import.meta.url)),host,'observe'],{stdio:'inherit',timeout:45000})
+ if(process.env.RELAY_MODE!=='bare'){
  const verified=await switchOnce(page,observe)
  observe()
  console.log('Native Windows confirmed handoff:',JSON.stringify(verified))
- await waitStop(page)
- observe()
+ }
+ await waitStop(page,process.env.RELAY_MODE==='bare')
+ if(process.env.RELAY_MODE!=='bare')observe()
 } finally {await browser.close()}

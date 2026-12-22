@@ -10,13 +10,15 @@ permissions:
 jobs:
   smoke:
     if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
-    name: 'Native ${{ matrix.version }}'
+    name: 'Native ${{ matrix.version }} (${{ matrix.mode }})'
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
+        mode: ['mixed','bare']
         version: ['0.2.2-rc.1', '0.2.3-alpha.2']
     env:
+      RELAY_MODE: ${{ matrix.mode }}
       VERSION: ${{ matrix.version }}
     runs-on: windows-2025
     timeout-minutes: 110
@@ -74,7 +76,7 @@ jobs:
         shell: pwsh
         run: |
           ./tools/relay-winlab/run-native.ps1 -Version $env:VERSION -Upstream upstream -Tar artifacts/dsh-disconnect-relay-0.3.10.tgz
-          Get-Content (Join-Path $env:RUNNER_TEMP relay-native-proof.json) -Raw
+          if ($env:RELAY_MODE -ne 'bare') {Get-Content (Join-Path $env:RUNNER_TEMP relay-native-proof.json) -Raw}
       - name: Summarize this exact host
         if: always()
         shell: pwsh
@@ -85,7 +87,7 @@ jobs:
           }
           $done=Join-Path $env:RUNNER_TEMP relay-handoff-passed
           if(Test-Path $done) {
-            "Mixed handoff (at least 8 active before and after, exactly one request per route): passed." >> $env:GITHUB_STEP_SUMMARY
+            "All assertions for the selected mode passed." >> $env:GITHUB_STEP_SUMMARY
           } else {
-            "Mixed handoff: no completed run; see this host's job for the failing step." >> $env:GITHUB_STEP_SUMMARY
+            "This mode did not complete." >> $env:GITHUB_STEP_SUMMARY
           }

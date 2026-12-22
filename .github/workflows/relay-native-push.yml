@@ -16,7 +16,7 @@ jobs:
       max-parallel: 3
       matrix:
         mode: ['mixed','bare']
-        version: ['0.2.2-rc.1', '0.2.3-alpha.2']
+        version: ['0.2.2-rc.2', '0.2.2-rc.4']
     env:
       RELAY_MODE: ${{ matrix.mode }}
       VERSION: ${{ matrix.version }}

@@ -6,5 +6,13 @@
   "0.2.3-alpha.2": {
     "gzipSHA256": "73cdbe57837f2215c02879d922c0ec7b72ce1d7f37ad07388071fd3d174e57e4",
     "uncompressedTarSHA256": "db9faccb225fedbdb37f9958c9b687aa0263c15a6b2365d0e7f2fd00071c19d7"
+  },
+  "0.2.2-rc.2": {
+    "gzipSHA256": "ba25599764ce812538bdede799742b617a33fcf904397f526bb3c2df81161d24",
+    "uncompressedTarSHA256": "a9ffd74261a382d137eafbcd920c9a7767e0a6519941404bbc6272aa860250da"
+  },
+  "0.2.2-rc.4": {
+    "gzipSHA256": "6a1e7161d424a82a131874f04cff9087352bc2195a0eb0a1b0d2c3054414e937",
+    "uncompressedTarSHA256": "27370781681e2aacff4ba9338792932d376ac4c54b0958ee8a92dbffc04b9d49"
   }
 }

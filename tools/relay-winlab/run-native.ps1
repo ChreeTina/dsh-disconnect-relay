@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('0.2.2-rc.1','0.2.3-alpha.2')][string]$Version,[Parameter(Mandatory)][string]$Upstream,[Parameter(Mandatory)][string]$Tar)
+param([Parameter(Mandatory)][ValidateSet('0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.4','0.2.3-alpha.2')][string]$Version,[Parameter(Mandatory)][string]$Upstream,[Parameter(Mandatory)][string]$Tar)
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Disposable GitHub-hosted Windows worker required; not a live PC.'}
 if (!(Test-Path $env:RUNNER_TEMP)) {throw 'Missing runner temp'}

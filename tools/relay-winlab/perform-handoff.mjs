@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process'
 import {nativeGate} from './probe.mjs'
 import {switchOnce,dismissCostNoticeWhenShown,waitStop} from './native-exercises.mjs'
 const host=process.argv[2]
-assert.ok(['0.2.2-rc.1','0.2.3-alpha.2'].includes(host),'out-of-matrix host')
+assert.ok(['0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.4','0.2.3-alpha.2'].includes(host),'out-of-matrix host')
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const dir=resolve(process.env.RELAY_FIXTURE_DIR), root=resolve(process.env.RUNNER_TEMP)

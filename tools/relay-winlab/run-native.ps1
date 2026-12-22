@@ -50,6 +50,8 @@ try {
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'probe.mjs'),$Version,'0.3.10',$scheme,(Join-Path $env:RUNNER_TEMP 'relay-native-proof.json'))
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'mix-managed.mjs'),$Version,'install')
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'perform-handoff.mjs'),$Version)
+    [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'relay-handoff-passed'),$Version)
+
   } finally {
     if (!$mock.HasExited) {Stop-Process -Id $mock.Id -Force}
     if (!$p.HasExited) { & taskkill /T /F /PID $p.Id | Out-Null }

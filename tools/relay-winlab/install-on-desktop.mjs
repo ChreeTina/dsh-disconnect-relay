@@ -37,7 +37,7 @@ while(Date.now()<deadline&&!socket){
         const go=window.__DSH_TRANSPORT__?.fetch?.bind(window.__DSH_TRANSPORT__)||window.fetch.bind(window);
         const res=await go(new URL('api/'+method,document.baseURI),{method:'POST',credentials:'same-origin',
           headers:{'content-type':'application/json'},signal:AbortSignal.timeout(5500),
-          body:JSON.stringify({type:'client-request',rpcId,method,payload:{args:{options:{names:['dsh-disconnect-relay']}}}})});
+          body:JSON.stringify({type:'client-request',rpcId,method,payload:{args:{}}})});
         const b=await res.json().catch(()=>null);
         return {http:res.status,ready:res.status===200&&b?.type==='server-response'&&b?.rpcId===rpcId&&b?.result?.ok===true&&Array.isArray(b.result.value),
           err:typeof b?.result?.error?.code==='string'&&/^[a-zA-Z0-9_/-]{1,48}$/.test(b.result.error.code)?b.result.error.code:''}

@@ -53,14 +53,17 @@ export async function switchOnce(page,observeActive){
   assert.equal((await stats()).length,0,'fresh local mock is required')
   const editor=page.locator('[data-composer-input=true][contenteditable=true]')
   await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
-  const prompt='RELAY_QUOTA mock API balance exhausted'
+  const prompt='RELAY_QUOTA mock API balance exhausted '+Date.now()
   const send=page.getByRole('button',{name:/^(Send message|发送消息)$/})
   for(let i=0;i<5;i++){await editor.fill(prompt);await page.waitForTimeout(150);if(await send.isEnabled()&&await editor.innerText()===prompt)break}
   await page.getByRole('button',{name:/^(Send message|发送消息)$/}).click()
   const chip=page.locator('[data-dsh-relay=""]').getByRole('button',{name:/^断线接力/}).first()
   await page.waitForTimeout(800)
   const title=page.getByText(prompt,{exact:true}).first()
-  if(!await chip.isVisible()&&await title.isVisible())await title.click()
+  if(!await chip.isVisible()){
+    await title.waitFor({state:'visible',timeout:12000}).catch(()=>{})
+    if(!await chip.isVisible()&&await title.isVisible())await title.click()
+  }
   await chip.waitFor({state:'visible',timeout:48000})
   const dialog=page.getByRole('dialog',{name:'断线接力',exact:true})
   if(!await dialog.isVisible())await chip.click()
@@ -68,9 +71,18 @@ export async function switchOnce(page,observeActive){
   assert.equal((await stats()).filter(x=>x.side==='new').length,0,'no unconfirmed switch')
   await observeActive()
   if(!await dialog.isVisible())await chip.click()
-  await dialog.getByLabel('服务商',{exact:true}).selectOption('relay-new')
-  const model=dialog.getByLabel('模型',{exact:true})
-  await model.locator('option[value="relay-model"]').waitFor({state:'attached'})
+  const provider=dialog.getByLabel('服务商',{exact:true}),model=dialog.getByLabel('模型',{exact:true})
+  await provider.selectOption('relay-new')
+  const option=model.locator('option[value="relay-model"]')
+  try {await option.waitFor({state:'attached',timeout:25000})}
+  catch(e){
+    const refresh=dialog.getByRole('button',{name:'重新获取列表',exact:true})
+    if(!await refresh.isVisible()||!await refresh.isEnabled()) throw e
+    await refresh.click()
+    console.log('Model catalogue needed the visible refresh action; no model request has been submitted.')
+    await provider.selectOption('relay-new')
+    await option.waitFor({state:'attached',timeout:35000})
+  }
   await model.selectOption('relay-model')
   await dialog.getByLabel('接力模板',{exact:true}).selectOption('claude')
   await dialog.getByRole('button',{name:'换模型继续',exact:true}).click()

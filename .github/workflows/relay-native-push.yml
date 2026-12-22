@@ -1,4 +1,4 @@
-name: Windows RC4 native mixed handoff
+name: Windows native compatibility matrix
 on:
   push:
     branches: ['ci/relay-native-rc4-1222']
@@ -10,6 +10,14 @@ permissions:
 jobs:
   smoke:
     if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
+    name: 'Native ${{ matrix.version }}'
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        version: ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-alpha.1', '0.2.3-alpha.4', '0.2.2-rc.5']
+    env:
+      VERSION: ${{ matrix.version }}
     runs-on: windows-2025
     timeout-minutes: 110
     steps:
@@ -22,8 +30,6 @@ jobs:
       - name: Read frozen official SHA
         id: host
         shell: pwsh
-        env:
-          VERSION: 0.3.0-rc.4
         run: |
           $lock=Get-Content tools/relay-winlab/hosts.json -Raw | ConvertFrom-Json -AsHashtable
           $sha=$lock[$env:VERSION]
@@ -66,8 +72,20 @@ jobs:
           if($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Launch actual Electron on Windows
         shell: pwsh
-        env:
-          VERSION: 0.3.0-rc.4
         run: |
           ./tools/relay-winlab/run-native.ps1 -Version $env:VERSION -Upstream upstream -Tar artifacts/dsh-disconnect-relay-0.3.10.tgz
           Get-Content (Join-Path $env:RUNNER_TEMP relay-native-proof.json) -Raw
+      - name: Summarize this exact host
+        if: always()
+        shell: pwsh
+        run: |
+          "Windows 2025 · DSH $env:VERSION" >> $env:GITHUB_STEP_SUMMARY
+          if(Test-Path (Join-Path $env:RUNNER_TEMP relay-native-proof.json)) {
+            "Candidate readback (native Electron): passed." >> $env:GITHUB_STEP_SUMMARY
+          }
+          $done=Join-Path $env:RUNNER_TEMP relay-handoff-passed
+          if(Test-Path $done) {
+            "Mixed handoff (at least 8 active before and after, exactly one request per route): passed." >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            "Mixed handoff: no completed run; see this host's job for the failing step." >> $env:GITHUB_STEP_SUMMARY
+          }

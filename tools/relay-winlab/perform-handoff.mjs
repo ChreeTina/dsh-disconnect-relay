@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process'
 import {nativeGate} from './probe.mjs'
 import {switchOnce} from './native-exercises.mjs'
 const host=process.argv[2]
-assert.equal(host,'0.3.0-rc.4')
+assert.ok(["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-alpha.1", "0.2.3-alpha.4", "0.2.2-rc.5"].includes(host),'out-of-matrix host')
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const dir=resolve(process.env.RELAY_FIXTURE_DIR), root=resolve(process.env.RUNNER_TEMP)
@@ -47,7 +47,7 @@ try{
  }
  let ready=false, prev=''
  for(let i=0;i<55;i++){
-   const r=await sanitized('pluginManager/listBundles',{options:{names:['dsh-disconnect-relay']}}).catch(()=>({http:0,code:'renderer-loading'}))
+   const r=await sanitized('pluginManager/listBundles',{}).catch(()=>({http:0,code:'renderer-loading'}))
    const summary=JSON.stringify(r);if(summary!==prev){console.log('Native host after reload:',summary);prev=summary}
    if(r.ok&&r.array){ready=true;break}
    await page.waitForTimeout(950)

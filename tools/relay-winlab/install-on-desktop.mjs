@@ -14,7 +14,7 @@ assert.equal(createHash('sha256').update(await readFile(tar)).digest('hex'),'5cf
 const spec='file:'+resolve(tar).split(String.fromCharCode(92)).join('/')
 const welcome=pathToFileURL(resolve('apps/desktop/renderer/welcome.html')).href
 const delay=t=>new Promise(r=>setTimeout(r,t))
-let socket,stage='start'
+let socket,stage='start',lastStatus=''
 const deadline=Date.now()+12*60_000
 while(Date.now()<deadline&&!socket){
   try{
@@ -29,7 +29,24 @@ while(Date.now()<deadline&&!socket){
     for(const t of tabs.filter(t=>t.type==='page'&&t.url.startsWith(scheme+'://app/'))){
       const info=await evaluate(t.webSocketDebuggerUrl,"({agent:navigator.userAgent,href:location.href,ready:document.readyState})")
       nativeGate(process.platform,info.agent,info.href,scheme)
-      if(info.ready==='complete'){socket=t.webSocketDebuggerUrl;stage='native window';break}
+      if(info.ready!=='complete')continue
+      // RC4 serves / itself before starting the host. During this normal phase main.ts
+      // returns an empty 503 for all /api routes. Probe a read-only method, never retry install.
+      const rxRead=`(async()=>{
+        const method='pluginManager/listBundles',rpcId=crypto.randomUUID();
+        const go=window.__DSH_TRANSPORT__?.fetch?.bind(window.__DSH_TRANSPORT__)||window.fetch.bind(window);
+        const res=await go(new URL('api/'+method,document.baseURI),{method:'POST',credentials:'same-origin',
+          headers:{'content-type':'application/json'},signal:AbortSignal.timeout(5500),
+          body:JSON.stringify({type:'client-request',rpcId,method,payload:{args:{options:{names:['dsh-disconnect-relay']}}}})});
+        const b=await res.json().catch(()=>null);
+        return {http:res.status,ready:res.status===200&&b?.type==='server-response'&&b?.rpcId===rpcId&&b?.result?.ok===true&&Array.isArray(b.result.value),
+          err:typeof b?.result?.error?.code==='string'&&/^[a-zA-Z0-9_/-]{1,48}$/.test(b.result.error.code)?b.result.error.code:''}
+      })()`
+      let readiness
+      try{readiness=await evaluate(t.webSocketDebuggerUrl,rxRead,8500)}catch{readiness={http:0,ready:false}}
+      stage='host '+String(readiness.http)+(readiness.err?' '+readiness.err:'')
+      if(lastStatus!==stage){console.log('Desktop readiness:',stage);lastStatus=stage}
+      if(readiness.ready){socket=t.webSocketDebuggerUrl;break}
     }
   }catch{}
   if(!socket)await delay(1000)

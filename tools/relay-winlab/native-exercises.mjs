@@ -33,8 +33,19 @@ export async function inventory(page){
   return countedActive(rows)
 }
 // Start at a new test session using test/mock-overlay.yml, fresh loopback mock on 37921, no subscription or API keys.
+export async function dismissCostNoticeWhenShown(page){
+  const dialog=page.getByRole('dialog',{name:/^(Compatibility fix|兼容修复)$/})
+  await page.addLocatorHandler(dialog,async visible=>{
+    // The community package can show its migration question only after A's first use.
+    // Decline its OPTIONAL history migration using its own visible button; never force a click past a modal.
+    await visible.getByRole('button',{name:/^(Keep status quo|保持现状)$/}).click()
+    await visible.waitFor({state:'hidden',timeout:6000})
+    console.log('Dismissed the optional cost-history migration with Keep status quo.')
+  },{times:2})
+}
 export async function switchOnce(page,observeActive){
   await guard(page)
+  await dismissCostNoticeWhenShown(page)
   const stats=async()=>{
     const r=await fetch('http://127.0.0.1:37921/test/stats',{signal:AbortSignal.timeout(2500)})
     assert.equal(r.status,200);return await r.json()

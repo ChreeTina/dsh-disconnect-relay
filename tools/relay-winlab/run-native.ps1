@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Disposable GitHub-hosted Windows worker required; not a live PC.'}
 if (!(Test-Path $env:RUNNER_TEMP)) {throw 'Missing runner temp'}
 $tarPath=(Resolve-Path $Tar).Path
-if ((Get-FileHash $tarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne '5cf50631f3b1d84cc8b42b910838ecaf5cfe9b635038388f134f7f31a4249bc0') {throw 'Candidate SHA mismatch; this harness expects exact v0.3.10 build.'}
+if ((Get-FileHash $tarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne '243011690f7e891a710fe56fbe6db6be3c1df9f3d6b5e4c6e6bbf92239960076') {throw 'Candidate SHA mismatch; this harness expects exact v0.3.10 build.'}
 $work=Join-Path $env:RUNNER_TEMP ('relay-desktop-'+[guid]::NewGuid())
 $null=New-Item -ItemType Directory $work
 $env:DSH_HOME=Join-Path $work 'dsh-home'
@@ -30,12 +30,28 @@ try {
   Checked 'pnpm.cmd' @('--dir','apps/desktop','run','build')
   # Dedicated job contains no other Electron app. Prevent accidentally assessing a pre-existing listener.
   if (Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue) {throw 'CDP port already in use'}
+  $base=(Resolve-Path (Join-Path $PSScriptRoot '../../baseline')).Path
+  $env:RELAY_TEST_KEY='local-fixture-only'
+  $env:RELAY_API_PORT='37921'
+  if(Get-NetTCPConnection -LocalPort 37921 -State Listen -ErrorAction SilentlyContinue){throw 'Fixture port occupied'}
+  $null=New-Item -ItemType Directory -Force $env:DSH_HOME
+  $fixture=Join-Path $work 'fixture-workspace'
+  $null=New-Item -ItemType Directory $fixture
+  $env:RELAY_FIXTURE_DIR=$fixture
+  $overlay=[IO.File]::ReadAllText((Join-Path $base 'test/mock-overlay.yml'))
+  if([regex]::Matches($overlay,'baseURL: http://127.0.0.1:37921/(old|new)/v1').Count -ne 2){throw 'Unexpected fixture'}
+  $overlay+="`n- id: dsh-daruma`n  config:`n    channels: []`n"
+  [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
+  $mock=Start-Process -FilePath 'node.exe' -ArgumentList ('"'+(Join-Path $base 'test/mock-provider.mjs')+'"') -WorkingDirectory $work -PassThru
   $p=Start-Process -FilePath 'cmd.exe' -ArgumentList @('/d','/c','pnpm.cmd --dir apps/desktop run start') -WorkingDirectory (Get-Location).Path -RedirectStandardOutput "$work/desktop.out" -RedirectStandardError "$work/desktop.err" -PassThru
   try {
     $env:RELAY_DESKTOP_TAR=$tarPath
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'install-on-desktop.mjs'),$scheme)
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'probe.mjs'),$Version,'0.3.10',$scheme,(Join-Path $env:RUNNER_TEMP 'relay-native-proof.json'))
+    Checked 'node.exe' @((Join-Path $PSScriptRoot 'mix-managed.mjs'),$Version,'install')
+    Checked 'node.exe' @((Join-Path $PSScriptRoot 'perform-handoff.mjs'),$Version)
   } finally {
+    if (!$mock.HasExited) {Stop-Process -Id $mock.Id -Force}
     if (!$p.HasExited) { & taskkill /T /F /PID $p.Id | Out-Null }
   }
 } finally {Pop-Location}

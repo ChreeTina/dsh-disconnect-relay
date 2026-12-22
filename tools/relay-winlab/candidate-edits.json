@@ -1,0 +1,87 @@
+{
+  "client.js": {
+    "before": "40331995cf5572ba80f6b6e0bf6d50a3cfe70dae38685922713f8f1ecbdd1782",
+    "edits": [
+      [
+        46,
+        46,
+        "    function abortableRead(signal,load){\n      // Some transports may ignore AbortSignal. Bound the complete read, including JSON parsing.\n      return new Promise((resolve,reject)=>{\n        if(signal.aborted){reject(signal.reason);return}\n        const cleanup=()=>signal.removeEventListener('abort',aborted)\n        const aborted=()=>{cleanup();reject(signal.reason)}\n        signal.addEventListener('abort',aborted,{once:true})\n        Promise.resolve().then(()=>{if(signal.aborted)throw signal.reason;return load()}).then(\n          value=>{cleanup();resolve(value)},error=>{cleanup();reject(error)},\n        )\n      })\n    }\n"
+      ],
+      [
+        51,
+        53,
+        "          // Model directories can come from a remote adapter. Give only its second read a longer window.\n          const ms=field==='models' && attempt===1?9000:3000\n          const signal=AbortSignal.any([lifetime,AbortSignal.timeout(ms)])\n          const {body,status}=await abortableRead(signal,()=>request(session,query,null,signal,true))\n"
+      ],
+      [
+        621,
+        622,
+        "    const relayVersion='0.3.10'\n"
+      ],
+      [
+        625,
+        635,
+        "      return abortableRead(signal,()=>request(null,{action:'support-diagnostics'},null,signal,true))\n"
+      ],
+      [
+        842,
+        842,
+        "      const configuresRetries=value('enabled') && ids.length>0 && (value('customTransient') || Number(value('quotaRetries'))>0)\n"
+      ],
+      [
+        893,
+        893,
+        "            configuresRetries?h('p',{className:'relay-settings-title relay-settings-sub'},\n              '同一个服务商的重试次数和间隔只在一个插件里设置。若已在其他插件中设置，请从这里取消选择。'):null,\n"
+      ]
+    ]
+  },
+  "package.json": {
+    "before": "be6bde4dcd3145682d0886f48d8015e1b6d7296258cabf5096c588a4fed61bc0",
+    "edits": [
+      [
+        2,
+        3,
+        "  \"version\": \"0.3.10\",\n"
+      ],
+      [
+        14,
+        15,
+        "    \"dsh\": \"0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4\"\n"
+      ],
+      [
+        17,
+        18,
+        "    \"@deepseek-ai/dsh\": \"0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4\"\n"
+      ]
+    ]
+  },
+  "index.mjs": {
+    "before": "b61f7a71a17415c4b77d87b1634f5a417037d66dad0fc9d91fcf63be4bc2fa5b",
+    "edits": [
+      [
+        43,
+        43,
+        "const CATALOG_READ_TIMEOUT_MS=10000\nconst CATALOG_CONFIRM_TIMEOUT_MS=10000\n\n// The adapter may not support cancellation. Bound the caller's wait, never\n// authorize a handoff from an adapter result that arrives after the deadline.\nfunction boundedModelCatalog(load,signal,timeoutMs) {\n  if(signal.aborted)return Promise.reject(signal.reason)\n  let stop\n  const deadline=new Promise((_,reject)=>{\n    const abort=()=>reject(signal.reason)\n    const timer=setTimeout(()=>reject(new Error('Model catalogue deadline exceeded')),timeoutMs)\n    signal.addEventListener('abort',abort,{once:true})\n    stop=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort)}\n  })\n  return Promise.race([Promise.resolve().then(load),deadline]).finally(stop)\n}\n\n"
+      ],
+      [
+        211,
+        212,
+        "          if(!textId(provider))return bad('invalid-route',400)\n"
+      ],
+      [
+        213,
+        214,
+        "            if(!ctx.llm.listProviders().some(p=>p.id===provider))return bad('invalid-route',400)\n            const models=await boundedModelCatalog(()=>ctx.llm.listModels(provider),req.signal,CATALOG_READ_TIMEOUT_MS)\n"
+      ],
+      [
+        244,
+        245,
+        "        const hit=(await boundedModelCatalog(()=>ctx.llm.listModels(target.provider),req.signal,CATALOG_CONFIRM_TIMEOUT_MS)).find(x=>x.id===target.model)\n"
+      ],
+      [
+        247,
+        248,
+        "      } catch {\n        if(req.signal.aborted)return bad('stale')\n        diagnostic.record('catalog-failed','switch-validation');return bad('catalog-unavailable',502)\n      }\n"
+      ]
+    ]
+  }
+}

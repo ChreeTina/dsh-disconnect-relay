@@ -1,4 +1,4 @@
-name: Isolated Windows Desktop RC4 readback
+name: Windows RC4 native mixed handoff
 on:
   push:
     branches: ['ci/relay-native-rc4-1222']
@@ -58,6 +58,11 @@ jobs:
           $pm=(Get-Content upstream/package.json -Raw|ConvertFrom-Json).packageManager
           if ($pm -notmatch '^pnpm@(\d+\.\d+\.\d+)(?:\+[A-Za-z0-9\./=-]+)?$') {throw 'Review pinned pnpm toolchain'}
           npm install -g "pnpm@$($Matches[1])" --no-audit --no-fund
+          if($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Install isolated CDP client (no additional browser)
+        shell: pwsh
+        run: |
+          npm install --prefix tools/relay-winlab --ignore-scripts --no-audit --no-fund --no-package-lock --no-save playwright-core@1.57.0
           if($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Launch actual Electron on Windows
         shell: pwsh

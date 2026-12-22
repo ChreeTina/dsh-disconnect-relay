@@ -8,20 +8,21 @@ const hash=x=>createHash('sha256').update(x).digest('hex')
 const hashes=JSON.parse(fs.readFileSync(new URL('./payload-sha256.json',import.meta.url)))
 const read=x=>fs.readFileSync(path.join(dir,x),'utf8')
 const write=(x,s)=>fs.writeFileSync(path.join(dir,x),s)
-const pkg=JSON.parse(read('package.json'))
-assert.equal(pkg.version,'0.3.9')
-const old='0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-alpha.1 || 0.3.0-rc.1'
-assert.equal(pkg.engines.dsh,old);assert.equal(pkg.peerDependencies['@deepseek-ai/dsh'],old)
-pkg.version='0.3.10'
-pkg.engines.dsh=pkg.peerDependencies['@deepseek-ai/dsh']=old+' || 0.3.0-rc.4'
-write('package.json',JSON.stringify(pkg,null,2)+'\n')
-const client=read('client.js')
-const from="const relayVersion='0.3.9'"
-assert.equal(client.split(from).length,2)
-write('client.js',client.replace(from,"const relayVersion='0.3.10'"))
+const edits=JSON.parse(fs.readFileSync(new URL('./candidate-edits.json',import.meta.url)))
+assert.deepEqual(Object.keys(edits).sort(),['client.js','index.mjs','package.json'])
+for(const [file,{before,edits:ops}] of Object.entries(edits)){
+  const bytes=fs.readFileSync(path.join(dir,file));assert.equal(hash(bytes),before,file+' baseline')
+  const lines=bytes.toString('utf8').match(/[^\n]*\n|[^\n]+$/g)
+  for(const [i,j,replacement] of [...ops].reverse()){
+    assert.ok(Number.isSafeInteger(i)&&Number.isSafeInteger(j)&&i>=0&&i<=j&&j<=lines.length)
+    lines.splice(i,j-i,replacement)
+  }
+  write(file,lines.join(''))
+}
 for(const [name,want] of Object.entries(hashes)) assert.equal(hash(fs.readFileSync(path.join(dir,name))),want,name)
 fs.mkdirSync(out,{recursive:true})
 const json=JSON.parse(execFileSync(process.platform==='win32'?'cmd.exe':'npm',process.platform==='win32'?['/d','/c','npm.cmd','pack','--json','--ignore-scripts','--pack-destination',out]:['pack','--json','--ignore-scripts','--pack-destination',out],{cwd:dir,encoding:'utf8'}))[0]
 assert.deepEqual(json.files.map(f=>f.path).sort(),Object.keys(hashes).sort(),'unexpected tar contents')
 const tgz=path.join(out,json.filename)
 console.log('Candidate payload verified:',json.files.length,'files; tgz SHA256:',hash(fs.readFileSync(tgz)))
+assert.equal(hash(fs.readFileSync(tgz)),'243011690f7e891a710fe56fbe6db6be3c1df9f3d6b5e4c6e6bbf92239960076','exact corrected build required')

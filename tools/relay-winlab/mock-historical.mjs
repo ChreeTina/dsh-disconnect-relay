@@ -9,16 +9,24 @@ http.createServer(async(req,res)=>{
   let raw=''; for await(const c of req)raw+=c
   const body=JSON.parse(raw), side=req.url.startsWith('/old')?'old':'new'
   const msgs=JSON.stringify(body.messages||[])
-  const mode=msgs.includes('RELAY_EDITED')?'edited':msgs.includes('RELAY_ADJUSTED')?'adjusted':msgs.includes('RELAY_TOOL')?'tool':msgs.includes('RELAY_RESTART')?'restart':msgs.includes('RELAY_VERIFY')?'verify':msgs.includes('RELAY_QUOTA')?'quota':msgs.includes('RELAY_RECOVER')?'recover':msgs.includes('RELAY_WAIT')?'wait':'normal'
+  const mode=msgs.includes('RELAY_STREAMSTOP')?'streamstop':msgs.includes('RELAY_EDITED')?'edited':msgs.includes('RELAY_ADJUSTED')?'adjusted':msgs.includes('RELAY_TOOL')?'tool':msgs.includes('RELAY_RESTART')?'restart':msgs.includes('RELAY_VERIFY')?'verify':msgs.includes('RELAY_QUOTA')?'quota':msgs.includes('RELAY_RECOVER')?'recover':msgs.includes('RELAY_WAIT')?'wait':'normal'
   const n=(lastCount.get(side+mode)||0)+1;lastCount.set(side+mode,n)
   stats.push({atMs:Date.now(),side,mode,relay:msgs.includes('[DSH Relay'),claudeTemplate:msgs.includes('<first_check>'),customTemplate:msgs.includes('CUSTOM_TEMPLATE_TEST'),editedPreset:msgs.includes('EDITED_CLAUDE_TEST'),n})
-  if(side==='old'&&(mode==='edited'||mode==='adjusted'||mode==='tool'||mode==='quota'||mode==='restart'||mode==='verify'&&n>1))return send(res,429,{error:{message:'insufficient_quota: mock balance exhausted',code:'insufficient_quota',type:'insufficient_quota'}})
+  if(side==='old'&&(mode==='edited'||mode==='adjusted'||mode==='tool'||mode==='quota'||mode==='streamstop'||mode==='restart'||mode==='verify'&&n>1))return send(res,429,{error:{message:'insufficient_quota: mock balance exhausted',code:'insufficient_quota',type:'insufficient_quota'}})
   if(side==='old'&&(mode==='wait'||mode==='recover'&&n===1)){
     res.setHeader('retry-after',mode==='wait'?'45':'5')
     return send(res,429,{error:{message:'rate limit on test route',code:'rate_limit_error',type:'rate_limit_error'}})
   }
   const chunk=(delta,finish_reason=null)=>({id:'chatcmpl-relay-test',object:'chat.completion.chunk',created:1700000000,model:body.model,choices:[{index:0,delta,finish_reason}]})
   res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache'})
+  if(side==='new'&&mode==='streamstop'){
+    const record=stats.at(-1)
+    record.firstChunkMs=Date.now()
+    res.write('data: '+JSON.stringify(chunk({role:'assistant',content:'B STREAM HAS STARTED'}))+'\n\n')
+    res.once('close',()=>{record.closedAtMs=Date.now()})
+    // Keep B in the middle of its first response until the user stops it.
+    return
+  }
   if(side==='old'&&mode==='verify'&&n===1){
     const names=(body.tools??[]).map(x=>x.function?.name)
     const selected=names.includes('read')?'read':names.includes('run_code')?'run_code':null

@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process'
 import {nativeGate} from './probe.mjs'
 import {switchOnce,dismissCostNoticeWhenShown,waitStop} from './native-exercises.mjs'
 const host=process.argv[2]
-assert.ok(['0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.4','0.2.3-alpha.2'].includes(host),'out-of-matrix host')
+assert.ok(['0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.4','0.2.3-alpha.2'].includes(host),'out-of-matrix host')
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const dir=resolve(process.env.RELAY_FIXTURE_DIR), root=resolve(process.env.RUNNER_TEMP)
@@ -90,5 +90,10 @@ try{
  console.log('Native Windows confirmed handoff:',JSON.stringify(verified))
  }
  await waitStop(page,process.env.RELAY_MODE==='bare')
- if(process.env.RELAY_MODE!=='bare')observe()
+ if(process.env.RELAY_MODE!=='bare'){
+   observe()
+   await fresh.click()
+   await switchOnce(page,observe,true)
+   observe()
+ }
 } finally {await browser.close()}

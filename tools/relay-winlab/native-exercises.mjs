@@ -53,16 +53,17 @@ export async function dismissCostNoticeWhenShown(page){
     console.log('Declined optional context-cost integration with Not now.')
   },{times:2})
 }
-export async function switchOnce(page,observeActive){
+export async function switchOnce(page,observeActive,streamStop=false){
   await guard(page)
   const stats=async()=>{
     const r=await fetch('http://127.0.0.1:37921/test/stats',{signal:AbortSignal.timeout(2500)})
     assert.equal(r.status,200);return await r.json()
   }
-  assert.equal((await stats()).length,0,'fresh local mock is required')
+  const before=(await stats()).length
+  if(!streamStop)assert.equal(before,0,'fresh local mock is required')
   const editor=page.locator('[data-composer-input=true][contenteditable=true]')
   await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
-  const prompt='RELAY_QUOTA mock API balance exhausted '+Date.now()
+  const prompt=(streamStop?'RELAY_STREAMSTOP ':'RELAY_QUOTA mock API balance exhausted ')+Date.now()
   const send=page.getByRole('button',{name:/^(Send message|发送消息)$/})
   for(let i=0;i<5;i++){await editor.fill(prompt);await page.waitForTimeout(150);if(await send.isEnabled()&&await editor.innerText()===prompt)break}
   await page.getByRole('button',{name:/^(Send message|发送消息)$/}).click()
@@ -77,7 +78,7 @@ export async function switchOnce(page,observeActive){
   const dialog=page.getByRole('dialog',{name:'断线接力',exact:true})
   if(!await dialog.isVisible())await chip.click()
   assert.match(await dialog.innerText(),/额度用尽|额度不足/)
-  assert.equal((await stats()).filter(x=>x.side==='new').length,0,'no unconfirmed switch')
+  assert.equal((await stats()).slice(before).filter(x=>x.side==='new').length,0,'no unconfirmed switch')
   await observeActive()
   if(!await dialog.isVisible())await chip.click()
   const provider=dialog.getByLabel('服务商',{exact:true}),model=dialog.getByLabel('模型',{exact:true})
@@ -95,6 +96,25 @@ export async function switchOnce(page,observeActive){
   await model.selectOption('relay-model')
   await dialog.getByLabel('接力模板',{exact:true}).selectOption('claude')
   await dialog.getByRole('button',{name:'换模型继续',exact:true}).click()
+  if(streamStop){
+    await page.getByText('B STREAM HAS STARTED',{exact:true}).waitFor({state:'visible',timeout:48000})
+    const stop=page.getByRole('button',{name:/^(Stop generating|停止生成)$/})
+    await stop.waitFor({state:'visible'})
+    const at=Date.now(), pre=(await stats()).slice(before)
+    assert.deepEqual(pre.map(x=>[x.side,x.mode]),[['old','streamstop'],['new','streamstop']])
+    assert.ok(pre[1].relay && pre[1].claudeTemplate && pre[1].firstChunkMs<=at && !pre[1].closedAtMs,'B was not actively streaming immediately before user stop')
+    await stop.click() // Only one real UI click.
+    await stop.waitFor({state:'hidden',timeout:12000})
+    await page.waitForTimeout(33000)
+    const calls=(await stats()).slice(before), ev=await journal(prompt)
+    assert.deepEqual(calls.map(x=>[x.side,x.mode]),[['old','streamstop'],['new','streamstop']])
+    assert.ok(calls[1].closedAtMs>=at,'Native transport did not close B')
+    assert.deepEqual(ev.filter(x=>x.type==='turn/start').length,2)
+    assert.equal(ev.filter(x=>x.type==='turn/end').at(-1)?.reason,'aborted')
+    assert.equal(ev.filter(x=>x.type==='llm/retry-started').length,0)
+    const receipt={oldRequests:1,newRequests:1,bFirstChunkMs:calls[1].firstChunkMs,clickedAtMs:at,bTransportClosedAtMs:calls[1].closedAtMs,terminalMs:ev.filter(x=>x.type==='turn/end').at(-1).atMs,observedAfterMs:33000}
+    console.log('Native Windows single-click stop during a visibly streaming B:',JSON.stringify(receipt));return receipt
+  }
   await page.getByText('NEW ROUTE RESUMED',{exact:true}).waitFor({state:'visible',timeout:48000})
   await page.waitForTimeout(6000)
   const calls=await stats()

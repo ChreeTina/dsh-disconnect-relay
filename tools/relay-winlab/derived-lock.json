@@ -18,5 +18,9 @@
   "0.2.2-rc.3": {
     "gzipSHA256": "7865c331f8dcd4e53eef01dabdb8aa1c5f751b6a5d901496cf85719ce053727d",
     "uncompressedTarSHA256": "995677675949d14c24681bd94bd3c217275e12d508add41d68b0fc12cba714ee"
+  },
+  "0.2.3-alpha.3": {
+    "gzipSHA256": "2e3c644f1fe887d1e7ae8e284f35ece56045a77697ec9508291ee615432288f9",
+    "uncompressedTarSHA256": "a4c8b16383db3d5a9beb7f994d4610d82d69767e3f028d7252e451b4d3fbb41d"
   }
 }

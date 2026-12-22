@@ -41,6 +41,23 @@ const reply=(data, status=200)=>Response.json(data,{status,headers:{'cache-contr
 const bad=(reason,status=409)=>reply({ok:false,reason},status)
 const textId=x=>typeof x==='string' && x.length>0 && x.length<=512 && !/[\r\n\0]/.test(x)
 const hasImage=agent=>agent.session.deriveMessages().some(m=>m.content?.some?.(x=>x.type==='image'))
+const CATALOG_READ_TIMEOUT_MS=10000
+const CATALOG_CONFIRM_TIMEOUT_MS=10000
+
+// The adapter may not support cancellation. Bound the caller's wait, never
+// authorize a handoff from an adapter result that arrives after the deadline.
+function boundedModelCatalog(load,signal,timeoutMs) {
+  if(signal.aborted)return Promise.reject(signal.reason)
+  let stop
+  const deadline=new Promise((_,reject)=>{
+    const abort=()=>reject(signal.reason)
+    const timer=setTimeout(()=>reject(new Error('Model catalogue deadline exceeded')),timeoutMs)
+    signal.addEventListener('abort',abort,{once:true})
+    stop=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort)}
+  })
+  return Promise.race([Promise.resolve().then(load),deadline]).finally(stop)
+}
+
 
 function resolveDshVersion() {
   // Prefer the host entry's resolution, never copy its path into reports.
@@ -209,9 +226,10 @@ export function apply(ctx, config={}) {
         if(action==='providers')return sources()
         if(action==='models'){
           const provider=url.searchParams.get('provider')
-          if(!textId(provider)||!ctx.llm.listProviders().some(p=>p.id===provider))return bad('invalid-route',400)
+          if(!textId(provider))return bad('invalid-route',400)
           try {
-            const models=await ctx.llm.listModels(provider)
+            if(!ctx.llm.listProviders().some(p=>p.id===provider))return bad('invalid-route',400)
+            const models=await boundedModelCatalog(()=>ctx.llm.listModels(provider),req.signal,CATALOG_READ_TIMEOUT_MS)
             return reply({ok:true,hasQuotaTool:hasQuotaTool(ctx.tools,agent),models:models.slice(0,500).map(m=>({id:m.id,name:m.name}))})
           } catch{diagnostic.record('catalog-failed','models');return bad('catalog-unavailable',502)}
         }
@@ -242,10 +260,13 @@ export function apply(ctx, config={}) {
       // Validate the exact advertised route, but never ping a model or predict quota.
       const target={provider:body.provider,model:body.model}
       try {
-        const hit=(await ctx.llm.listModels(target.provider)).find(x=>x.id===target.model)
+        const hit=(await boundedModelCatalog(()=>ctx.llm.listModels(target.provider),req.signal,CATALOG_CONFIRM_TIMEOUT_MS)).find(x=>x.id===target.model)
         if(!hit || (hit.inputModalities && !hit.inputModalities.includes('text')) ||
           (hasImage(agent) && !hit.inputModalities?.includes('image')))return bad('invalid-route',400)
-      } catch {diagnostic.record('catalog-failed','switch-validation');return bad('catalog-unavailable',502)}
+      } catch {
+        if(req.signal.aborted)return bad('stale')
+        diagnostic.record('catalog-failed','switch-validation');return bad('catalog-unavailable',502)
+      }
       // The asynchronous catalog check can outlive a successful old retry.
       if(req.signal.aborted || ctx.agents.get(id)!==agent || controllers.get(id)!==c){diagnostic.record('handoff','stale');return bad('stale')}
       const done=body.action==='switch' ? await c.confirm(body.id,target,{template}): await c.resumeRetained(body.id,target,{template})

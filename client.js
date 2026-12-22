@@ -44,13 +44,27 @@ window.__ModuleLoader__.load({
       const timer=setTimeout(done,ms)
       signal.addEventListener('abort',done,{once:true})
     })
+    function abortableRead(signal,load){
+      // Some transports may ignore AbortSignal. Bound the complete read, including JSON parsing.
+      return new Promise((resolve,reject)=>{
+        if(signal.aborted){reject(signal.reason);return}
+        const cleanup=()=>signal.removeEventListener('abort',aborted)
+        const aborted=()=>{cleanup();reject(signal.reason)}
+        signal.addEventListener('abort',aborted,{once:true})
+        Promise.resolve().then(()=>{if(signal.aborted)throw signal.reason;return load()}).then(
+          value=>{cleanup();resolve(value)},error=>{cleanup();reject(error)},
+        )
+      })
+    }
     async function readCatalog(session,query,field,lifetime){
       for(let attempt=0;attempt<2;attempt++){
         if(lifetime.aborted)return null
         let transient=true
         try{
-          const signal=AbortSignal.any([lifetime,AbortSignal.timeout(3000)])
-          const {body,status}=await request(session,query,null,signal,true)
+          // Model directories can come from a remote adapter. Give only its second read a longer window.
+          const ms=field==='models' && attempt===1?9000:3000
+          const signal=AbortSignal.any([lifetime,AbortSignal.timeout(ms)])
+          const {body,status}=await abortableRead(signal,()=>request(session,query,null,signal,true))
           if(signal.aborted)throw signal.reason
           if(status>=200 && status<300 && body?.ok && Array.isArray(body[field]))
             return field==='models'?{list:body.models,hasQuotaTool:body.hasQuotaTool===true}:body[field]
@@ -619,20 +633,11 @@ window.__ModuleLoader__.load({
               visiblePreview.pending?sub('生成预览中…'):visiblePreview.text?pre('模拟接力通知',visiblePreview.text):
                 h('div',{role:'alert'},'预览生成失败，请重试。')):null)))
     }
-    const relayVersion='0.3.9'
+    const relayVersion='0.3.10'
     const backendReportSchema='dsh-disconnect-relay/diagnostics-v1'
     const localReportSchema='dsh-disconnect-relay/diagnostics-local-v1'
     function diagnosticAttempt(signal){
-      // Some transports may ignore AbortSignal. Bound the complete read, including JSON parsing.
-      return new Promise((resolve,reject)=>{
-        if(signal.aborted){reject(signal.reason);return}
-        const cleanup=()=>signal.removeEventListener('abort',aborted)
-        const aborted=()=>{cleanup();reject(signal.reason)}
-        signal.addEventListener('abort',aborted,{once:true})
-        request(null,{action:'support-diagnostics'},null,signal,true).then(
-          value=>{cleanup();resolve(value)},error=>{cleanup();reject(error)},
-        )
-      })
+      return abortableRead(signal,()=>request(null,{action:'support-diagnostics'},null,signal,true))
     }
     async function loadDiagnostic(lifetime){
       const attempts=[]
@@ -840,6 +845,7 @@ window.__ModuleLoader__.load({
       }
       const value=key=>Object.hasOwn(raw,key)?raw[key]:baseline[key]
       const ids=retryIds(value('retryProviders'))
+      const configuresRetries=value('enabled') && ids.length>0 && (value('customTransient') || Number(value('quotaRetries'))>0)
       const currentCatalog=catalog?.scope===formScope?catalog:{list:null,status:'loading'}
       const pick=(key,title,retry=false)=>h(SourcePicker,{title,list:currentCatalog.list,status:currentCatalog.status,disabled,reload,retry,key:sectionId+key,
         selected:retry?ids:value(key),onChange:xs=>update(settingFields.find(x=>x[0]===key),retry?xs.join(','):xs),error:fieldErrors[key]})
@@ -891,6 +897,8 @@ window.__ModuleLoader__.load({
             h('summary',{className:'relay-settings-summary'},'高级：模型请求重试',
               h('span',{className:'relay-settings-sub',style:{display:'block',paddingInlineStart:12,marginTop:3}},policyHint)),
             pick('retryProviders','重试来源',true),
+            configuresRetries?h('p',{className:'relay-settings-title relay-settings-sub'},
+              '同一个服务商的重试次数和间隔只在一个插件里设置。若已在其他插件中设置，请从这里取消选择。'):null,
             ids.length?null:h('div',{className:'relay-settings-title relay-settings-sub'},'未选择来源，所有来源都沿用 DSH 默认设置。'),
             h('div',{className:'relay-settings-title'},retryTitle('临时失败时重试',mode(value('customTransient'),value('transientRetries'),value('transientSeconds'))),
               h('p',{className:'relay-settings-sub'},'因网络异常、请求超时或回复中途断开等原因失败时，系统会等待一段时间后自动重试，无需手动重新发送消息。')),

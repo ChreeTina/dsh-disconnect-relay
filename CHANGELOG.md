@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.10
+
+- Allow more time for slow model-list requests on the second attempt.
+- Keep the current model if the selected model cannot be verified within the confirmation deadline.
+- Clarify retry settings when another plugin edits the same provider policy.
+- Expand the host version declaration to RC.2–RC.4 after compatibility testing.
+
 ## 0.3.9
 
 - Retry a failed diagnostic read once for transient errors; offer a clearly marked local report when server data is unavailable.

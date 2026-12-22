@@ -14,8 +14,8 @@ The new model starts a fresh turn in the same conversation and checks which acti
 
 ## Settings
 
-- **Handoff model list:** In **常用来源**, choose the API, gateway, or subscription sources you want to see first. The rest stay available in a collapsed list. If a refresh fails, Settings keeps the last list it could load.
-- **Automatic retries:** Set separate retry counts and delays for temporary failures and exhausted quotas. By default, Relay follows the retry policy from DSH or your subscription plugin.
+- **Handoff model list:** In **常用来源**, choose the API, gateway, or subscription sources you want to see first. The rest stay available in a collapsed list. Slow model-list requests are retried automatically. If a refresh fails, Settings keeps the last list it could load.
+- **Automatic retries:** Set separate retry counts and delays for temporary failures and exhausted quotas. By default, Relay follows the retry policy from DSH or your subscription plugin. Configure retries for each provider in only one plugin to avoid conflicting policies.
 - **Relay button:** Set how long the prompt stays open, or hide the button when idle. It still appears after a failure that supports handoff.
 
 ## Handoff prompts

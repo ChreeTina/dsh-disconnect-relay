@@ -42,6 +42,15 @@ export async function dismissCostNoticeWhenShown(page){
     await visible.waitFor({state:'hidden',timeout:6000})
     console.log('Dismissed the optional cost-history migration with Keep status quo.')
   },{times:2})
+  const intro=page.locator('dialog.cm-context-intro[aria-labelledby="cm-context-intro-title"]').filter({
+    has:page.getByRole('heading',{name:/^(See context usage and costs together|让上下文占用与费用一起可见)$/})
+  })
+  await page.addLocatorHandler(intro,async visible=>{
+    // Decline optional context-cost integration (not the separate history migration).
+    await visible.getByRole('button',{name:/^(Not now|暂不启用)$/}).click()
+    await visible.waitFor({state:'hidden',timeout:6000})
+    console.log('Declined optional context-cost integration with Not now.')
+  },{times:2})
 }
 export async function switchOnce(page,observeActive){
   await guard(page)

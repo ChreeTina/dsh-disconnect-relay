@@ -1,0 +1,68 @@
+name: Isolated Windows Desktop RC4 readback
+on:
+  push:
+    branches: ['ci/relay-native-rc4-1222']
+concurrency:
+  group: relay-native-rc4-1222
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 110
+    steps:
+      - name: Exact LF bytes on throwaway runner
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read frozen official SHA
+        id: host
+        shell: pwsh
+        env:
+          VERSION: 0.3.0-rc.4
+        run: |
+          $lock=Get-Content tools/relay-winlab/hosts.json -Raw | ConvertFrom-Json -AsHashtable
+          $sha=$lock[$env:VERSION]
+          if ($sha -notmatch '^[0-9a-f]{40}$') {throw 'Unknown DSH tag'}
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: deepseek-ai/deepseek-harness
+          ref: ${{ steps.host.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Checkout public Relay baseline (no persisted credentials)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ChreeTina/dsh-disconnect-relay
+          ref: 9e75a5980b25badf8834d007e03e81c54256dff9
+          path: baseline
+          persist-credentials: false
+      - name: Reproduce candidate bytes; never push a candidate binary
+        shell: pwsh
+        run: |
+          npm install -g npm@11.21.3 --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/relay-winlab/reconstruct.mjs baseline artifacts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Use upstream pnpm
+        shell: pwsh
+        run: |
+          $pm=(Get-Content upstream/package.json -Raw|ConvertFrom-Json).packageManager
+          if ($pm -notmatch '^pnpm@(\d+\.\d+\.\d+)(?:\+[A-Za-z0-9\./=-]+)?$') {throw 'Review pinned pnpm toolchain'}
+          npm install -g "pnpm@$($Matches[1])" --no-audit --no-fund
+          if($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Launch actual Electron on Windows
+        shell: pwsh
+        env:
+          VERSION: 0.3.0-rc.4
+        run: |
+          ./tools/relay-winlab/run-native.ps1 -Version $env:VERSION -Upstream upstream -Tar artifacts/dsh-disconnect-relay-0.3.10.tgz
+          Get-Content (Join-Path $env:RUNNER_TEMP relay-native-proof.json) -Raw

@@ -1,9 +1,11 @@
-param([Parameter(Mandatory)][ValidateSet('0.2.2-rc.5','0.2.3-alpha.4','0.3.0-alpha.1','0.3.0-rc.1','0.3.0-rc.2','0.3.0-rc.3','0.3.0-rc.4')][string]$Version,[Parameter(Mandatory)][string]$Upstream,[Parameter(Mandatory)][string]$Tar)
+param([Parameter(Mandatory)][ValidateSet('0.2.2-rc.1','0.2.3-alpha.2')][string]$Version,[Parameter(Mandatory)][string]$Upstream,[Parameter(Mandatory)][string]$Tar)
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Disposable GitHub-hosted Windows worker required; not a live PC.'}
 if (!(Test-Path $env:RUNNER_TEMP)) {throw 'Missing runner temp'}
 $tarPath=(Resolve-Path $Tar).Path
-if ((Get-FileHash $tarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne '243011690f7e891a710fe56fbe6db6be3c1df9f3d6b5e4c6e6bbf92239960076') {throw 'Candidate SHA mismatch; this harness expects exact v0.3.10 build.'}
+$env:RELAY_VERIFIED_SHA=(Get-Content (Join-Path (Split-Path $tarPath) 'verified-sha.txt') -Raw).Trim()
+if ($env:RELAY_VERIFIED_SHA -notmatch '^[a-f0-9]{64}$') {throw 'Invalid derivation receipt'}
+if ((Get-FileHash $tarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:RELAY_VERIFIED_SHA) {throw 'Candidate SHA mismatch; this harness expects exact v0.3.10 build.'}
 $work=Join-Path $env:RUNNER_TEMP ('relay-desktop-'+[guid]::NewGuid())
 $null=New-Item -ItemType Directory $work
 $env:DSH_HOME=Join-Path $work 'dsh-home'

@@ -54,7 +54,6 @@ export async function dismissCostNoticeWhenShown(page){
 }
 export async function switchOnce(page,observeActive){
   await guard(page)
-  await dismissCostNoticeWhenShown(page)
   const stats=async()=>{
     const r=await fetch('http://127.0.0.1:37921/test/stats',{signal:AbortSignal.timeout(2500)})
     assert.equal(r.status,200);return await r.json()
@@ -102,4 +101,41 @@ export async function switchOnce(page,observeActive){
   assert.equal(calls.filter(x=>x.side==='new').length,1)
   assert.equal(calls.filter(x=>x.side==='new'&&x.relay&&x.claudeTemplate&&x.mode==='quota').length,1)
   return {oldRequests:1,newRequests:1,template:'claude',confirmed:true,observationAfterHandoffMs:6000}
+}
+export async function waitStop(page){
+  await guard(page)
+  const editor=page.locator('[data-composer-input=true][contenteditable=true]')
+  const send=page.getByRole('button',{name:/^(Send message|发送消息)$/})
+  const chip=page.locator('[data-dsh-relay=""]').getByRole('button',{name:/^断线接力/}).first()
+  const dialog=page.getByRole('dialog',{name:'断线接力',exact:true})
+  const stats=async mode=>{
+    const r=await fetch('http://127.0.0.1:37921/test/stats',{signal:AbortSignal.timeout(2500)})
+    assert.equal(r.status,200);return (await r.json()).filter(x=>x.mode===mode)
+  }
+  async function start(mode){
+    assert.equal((await stats(mode)).length,0)
+    await page.getByRole('button',{name:/^(New session|新建会话|新会话)$/}).first().click()
+    await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
+    const msg='RELAY_'+mode.toUpperCase()+' '+Date.now()
+    for(let i=0;i<5;i++){await editor.fill(msg);await page.waitForTimeout(140);if(await send.isEnabled()&&await editor.innerText()===msg)break}
+    await send.click()
+    await page.waitForTimeout(300)
+    const title=page.getByText(msg,{exact:true}).first()
+    if(!await chip.isVisible() && await title.isVisible())await title.click()
+    await chip.waitFor({state:'visible',timeout:35000})
+    if(!await dialog.isVisible())await chip.click()
+    await dialog.getByRole('button',{name:'继续等待',exact:true}).click()
+    await dialog.waitFor({state:'hidden',timeout:5000})
+  }
+  await start('wait') // A advertises a 45s Retry-After.
+  const stop=page.getByRole('button',{name:/^(Stop generating|停止生成)$/})
+  await stop.click()
+  await stop.waitFor({state:'hidden',timeout:12000})
+  await page.waitForTimeout(48000)
+  assert.deepEqual((await stats('wait')).map(x=>x.side),['old'])
+  console.log('Native Windows user stop: one ordinary click, A1/B0 beyond the 45s retry deadline.')
+  await start('recover') // A advertises 5s, then returns a real completion.
+  await page.getByText('OLD ROUTE RECOVERED',{exact:true}).waitFor({state:'visible',timeout:30000})
+  assert.deepEqual((await stats('recover')).map(x=>x.side),['old','old'])
+  console.log('Native Windows continue waiting: A2/B0; response visible.')
 }

@@ -6,9 +6,9 @@ import {basename,resolve,relative,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {execFileSync} from 'node:child_process'
 import {nativeGate} from './probe.mjs'
-import {switchOnce} from './native-exercises.mjs'
+import {switchOnce,dismissCostNoticeWhenShown,waitStop} from './native-exercises.mjs'
 const host=process.argv[2]
-assert.ok(["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-alpha.1", "0.2.3-alpha.4", "0.2.2-rc.5"].includes(host),'out-of-matrix host')
+assert.ok(['0.2.2-rc.1','0.2.3-alpha.2'].includes(host),'out-of-matrix host')
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const dir=resolve(process.env.RELAY_FIXTURE_DIR), root=resolve(process.env.RUNNER_TEMP)
@@ -26,6 +26,7 @@ try{
  await page.evaluate(()=>localStorage.setItem('dsh-cost-meter:display-onboarding-seen','1'))
  await page.reload({waitUntil:'domcontentloaded',timeout:70000})
  page.setDefaultTimeout(35000)
+ await dismissCostNoticeWhenShown(page)
  // The gateway accepts one args object; the RC4 generated workspace contract
  // requires the path INSIDE its named 'request' parameter (unlike installBundle).
  // Wait for backend readiness independently of Chromium document readiness.
@@ -86,4 +87,6 @@ try{
  const verified=await switchOnce(page,observe)
  observe()
  console.log('Native Windows confirmed handoff:',JSON.stringify(verified))
+ await waitStop(page)
+ observe()
 } finally {await browser.close()}

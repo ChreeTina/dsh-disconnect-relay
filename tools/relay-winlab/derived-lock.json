@@ -1,0 +1,10 @@
+{
+  "0.2.2-rc.1": {
+    "gzipSHA256": "e515c14777a570acba9d88c87b0b72133d496d100138f0e592e03dbeb318c8e1",
+    "uncompressedTarSHA256": "2931865b0f71412938309de5922e663b40021e53c16f5ff21a2e68abf4f5b6cf"
+  },
+  "0.2.3-alpha.2": {
+    "gzipSHA256": "73cdbe57837f2215c02879d922c0ec7b72ce1d7f37ad07388071fd3d174e57e4",
+    "uncompressedTarSHA256": "db9faccb225fedbdb37f9958c9b687aa0263c15a6b2365d0e7f2fd00071c19d7"
+  }
+}

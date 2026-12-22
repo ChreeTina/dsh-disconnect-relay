@@ -1,9 +1,9 @@
-name: Windows native compatibility matrix
+name: Historical Windows native compatibility
 on:
   push:
-    branches: ['ci/relay-native-rc4-1222']
+    branches: ['ci/relay-legacy-native-1222']
 concurrency:
-  group: relay-native-rc4-1222
+  group: relay-legacy-native-1222
   cancel-in-progress: true
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        version: ['0.3.0-rc.2', '0.3.0-alpha.1', '0.2.2-rc.5']
+        version: ['0.2.2-rc.1', '0.2.3-alpha.2']
     env:
       VERSION: ${{ matrix.version }}
     runs-on: windows-2025
@@ -48,16 +48,16 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ChreeTina/dsh-disconnect-relay
-          ref: 9e75a5980b25badf8834d007e03e81c54256dff9
+          ref: cf7a0dadb18e1e2b470ccb63b8015d081a6c6b67
           path: baseline
           persist-credentials: false
-      - name: Reproduce candidate bytes; never push a candidate binary
+      - name: Fetch exact release then verify historical manifest-only tar payload
         shell: pwsh
         run: |
-          npm install -g npm@11.21.3 --no-audit --no-fund
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/relay-winlab/reconstruct.mjs baseline artifacts
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory artifacts -Force
+          Invoke-WebRequest https://github.com/ChreeTina/dsh-disconnect-relay/releases/download/v0.3.10/dsh-disconnect-relay-0.3.10.tgz -OutFile artifacts/release.tgz
+          python tools/relay-winlab/derive.py artifacts/release.tgz artifacts/dsh-disconnect-relay-0.3.10.tgz $env:VERSION
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Use upstream pnpm
         shell: pwsh
         run: |

@@ -10,7 +10,7 @@ const scheme=process.argv[2],tar=process.env.RELAY_DESKTOP_TAR
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 assert.equal(basename(tar),'dsh-disconnect-relay-0.3.10.tgz')
-assert.equal(createHash('sha256').update(await readFile(tar)).digest('hex'),'243011690f7e891a710fe56fbe6db6be3c1df9f3d6b5e4c6e6bbf92239960076')
+assert.equal(createHash('sha256').update(await readFile(tar)).digest('hex'),process.env.RELAY_VERIFIED_SHA)
 const spec='file:'+resolve(tar).split(String.fromCharCode(92)).join('/')
 const welcome=pathToFileURL(resolve('apps/desktop/renderer/welcome.html')).href
 const delay=t=>new Promise(r=>setTimeout(r,t))

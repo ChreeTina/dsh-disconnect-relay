@@ -28,13 +28,12 @@ try {
   Checked 'pnpm.cmd' @('install','--frozen-lockfile')
   Checked 'pnpm.cmd' @('run','build:artifacts')
   Checked 'pnpm.cmd' @('--dir','apps/desktop','run','build')
-  # Fail if the desktop profile rejects this package; never widen a manifest here.
-  $spec='file:'+($tarPath -replace '\\','/')
-  Checked 'pnpm.cmd' @('dsh','plugin','--profile','desktop','add',$spec)
   # Dedicated job contains no other Electron app. Prevent accidentally assessing a pre-existing listener.
   if (Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue) {throw 'CDP port already in use'}
   $p=Start-Process -FilePath 'cmd.exe' -ArgumentList @('/d','/c','pnpm.cmd --dir apps/desktop run start') -WorkingDirectory (Get-Location).Path -RedirectStandardOutput "$work/desktop.out" -RedirectStandardError "$work/desktop.err" -PassThru
   try {
+    $env:RELAY_DESKTOP_TAR=$tarPath
+    Checked 'node.exe' @((Join-Path $PSScriptRoot 'install-on-desktop.mjs'),$scheme)
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'probe.mjs'),$Version,'0.3.10',$scheme,(Join-Path $env:RUNNER_TEMP 'relay-native-proof.json'))
   } finally {
     if (!$p.HasExited) { & taskkill /T /F /PID $p.Id | Out-Null }

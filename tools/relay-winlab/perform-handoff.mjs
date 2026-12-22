@@ -26,13 +26,39 @@ try{
  await page.evaluate(()=>localStorage.setItem('dsh-cost-meter:display-onboarding-seen','1'))
  await page.reload({waitUntil:'domcontentloaded',timeout:70000})
  page.setDefaultTimeout(35000)
- const ready=await page.evaluate(async path=>{
-   const method='workspace/create',rpcId=crypto.randomUUID()
-   const send=window.__DSH_TRANSPORT__?.fetch?.bind(window.__DSH_TRANSPORT__)||window.fetch.bind(window)
-   const res=await send(new URL('api/'+method,document.baseURI),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({type:'client-request',rpcId,method,payload:{args:{path}}})})
-   const b=await res.json();return res.ok&&b.rpcId===rpcId&&b.result?.ok===true&&b.result.value?.workspace?.title==='fixture-workspace'
- },dir)
- assert.ok(ready,'could not register temporary workspace in native host')
+ // The gateway accepts one args object; the RC4 generated workspace contract
+ // requires the path INSIDE its named 'request' parameter (unlike installBundle).
+ // Wait for backend readiness independently of Chromium document readiness.
+ async function sanitized(method,args){
+  return page.evaluate(async ({method,args,dir})=>{
+    const rpcId=crypto.randomUUID(), send=window.__DSH_TRANSPORT__?.fetch?.bind(window.__DSH_TRANSPORT__)||window.fetch.bind(window)
+    let res
+    try{res=await send(new URL('api/'+method,document.baseURI),{method:'POST',credentials:'same-origin',signal:AbortSignal.timeout(8000),headers:{'content-type':'application/json'},body:JSON.stringify({type:'client-request',rpcId,method,payload:{args}})})}
+    catch{return {http:0,code:'transport'}}
+    const b=await res.json().catch(()=>null), matched=b?.type==='server-response'&&b?.rpcId===rpcId
+    const ok=res.ok&&matched&&b.result?.ok===true, value=ok?b.result.value:null
+    const code=b?.result?.error?.code, out={http:res.status,matched,ok,code:typeof code==='string'&&/^[a-zA-Z0-9_/-]{1,60}$/.test(code)?code:null}
+    if(method==='pluginManager/listBundles')return {...out,listed:Array.isArray(value)&&value.some(x=>x.name==='dsh-disconnect-relay'||x.bundle==='dsh-disconnect-relay'),array:Array.isArray(value)}
+    if(method==='pluginInventory/list')return {...out,inventory:Array.isArray(value?.entries)}
+    const w=value?.workspace
+    const norm=x=>typeof x==='string'?x.split('/').join(String.fromCharCode(92)).toLowerCase():''
+    return {...out,created:typeof value?.created==='boolean'?value.created:null,titleMatches:w?.title==='fixture-workspace',pathMatches:norm(w?.path)===norm(dir),idPresent:typeof w?.workspaceId==='string'&&w.workspaceId.length>0}
+  },{method,args,dir})
+ }
+ let ready=false, prev=''
+ for(let i=0;i<55;i++){
+   const r=await sanitized('pluginManager/listBundles',{options:{names:['dsh-disconnect-relay']}}).catch(()=>({http:0,code:'renderer-loading'}))
+   const summary=JSON.stringify(r);if(summary!==prev){console.log('Native host after reload:',summary);prev=summary}
+   if(r.ok&&r.array){ready=true;break}
+   await page.waitForTimeout(950)
+ }
+ assert.ok(ready,'host management RPC did not resume after reloading')
+ const inventory=await sanitized('pluginInventory/list',{})
+ console.log('Native inventory API after reload:',JSON.stringify(inventory))
+ assert.ok(inventory.ok&&inventory.inventory,'current host inventory unavailable')
+ const registered=await sanitized('workspace/create',{request:{path:dir}})
+ console.log('Native fixture workspace registration:',JSON.stringify(registered))
+ assert.ok(registered.ok&&registered.created!==null&&registered.titleMatches&&registered.pathMatches&&registered.idPresent,'fixture workspace was not verified')
  const editor=page.locator('[data-composer-input=true][contenteditable=true]')
  const pick=page.getByRole('menuitem',{name:'fixture-workspace',exact:true})
  for(let i=0;i<45;i++){

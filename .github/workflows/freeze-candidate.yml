@@ -22,6 +22,7 @@ jobs:
           test "$(git rev-parse HEAD)" = 64f33d7c16840640bf2706eb216c74b982e23275
           test "$(git rev-parse HEAD^{tree})" = 0d95086884ed2605daea069d060003ca26abe177
           test "$(node -p 'require("./package.json").version')" = '0.3.11'
+          npm install --legacy-peer-deps --ignore-scripts --no-save --no-package-lock --no-audit --no-fund @deepseek-ai/schemastery@3.19.0
           npm run check
           mkdir "$RUNNER_TEMP/frozen"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/frozen" --json

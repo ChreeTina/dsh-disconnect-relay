@@ -4,28 +4,28 @@
 
 ## 安装 / Install
 
-从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载 `dsh-disconnect-relay-0.3.10.tgz`，使用安装包的实际路径。
+从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载 `dsh-disconnect-relay-0.3.11.tgz`，使用安装包的实际路径。
 
-Download `dsh-disconnect-relay-0.3.10.tgz` from Releases and use its actual path.
+Download `dsh-disconnect-relay-0.3.11.tgz` from Releases and use its actual path.
 
 **DSH Web**
 
 ```bash
-dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.10.tgz"
+dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.11.tgz"
 ```
 
 **Windows 桌面版 / Windows Desktop**
 
-打开「添加插件 → 安装第三方插件」，在「包名或地址」中填入本地安装包地址，例如 `file:C:/Downloads/dsh-disconnect-relay-0.3.10.tgz`。
+打开「添加插件 → 安装第三方插件」，在「包名或地址」中填入本地安装包地址，例如 `file:C:/Downloads/dsh-disconnect-relay-0.3.11.tgz`。
 
-Open Add Plugin → Install third-party plugin and enter the local package address, for example `file:C:/Downloads/dsh-disconnect-relay-0.3.10.tgz`.
+Open Add Plugin → Install third-party plugin and enter the local package address, for example `file:C:/Downloads/dsh-disconnect-relay-0.3.11.tgz`.
 
-## v0.3.10 测试范围 / Tested configurations
+## v0.3.11 测试范围 / Tested configurations
 
 | 平台 / Platform | DSH | 验证内容 / Checks |
 | --- | --- | --- |
-| Web | `0.2.2-rc.5`、`0.2.3-alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.4` | 单装、混装换模接力。 / Model handoff with and without community plugins installed. |
-| Windows Desktop | `0.2.2-rc.5`、`0.2.3-alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.4` | 安装、设置、来源列表、诊断及混装换模接力。 / Installation, settings, sources, diagnostics, and mixed-plugin model handoff. |
+| Web | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.4` | 单装、混装换模接力。 / Model handoff with and without community plugins installed. |
+| Windows Desktop | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.4` | 混装换模接力。 / Model handoff with community plugins installed. |
 
 ## 插件混装 / Co-installation
 

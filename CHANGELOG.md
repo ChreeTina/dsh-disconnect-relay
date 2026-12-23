@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- Add support for DSH 0.2.2-rc.1 through rc.4 and 0.2.3-alpha.2 and alpha.3 on Web and Windows Desktop. Retry and handoff behavior is unchanged.
+
 ## 0.3.10
 
 - Allow more time for slow model-list requests on the second attempt.

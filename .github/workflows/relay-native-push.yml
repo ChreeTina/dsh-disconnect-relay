@@ -1,9 +1,9 @@
 name: Frozen 0.3.11 native compatibility (isolated)
 on:
   push:
-    branches: ['ci/relay-0311-native-1223']
+    branches: ['ci/relay-0311-stable-1223']
 concurrency:
-  group: relay-0311-native-1223
+  group: relay-0311-stable-1223
   cancel-in-progress: false
 permissions:
   contents: read
@@ -14,10 +14,10 @@ jobs:
     name: 'Native ${{ matrix.version }} (${{ matrix.mode }})'
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 3
       matrix:
         mode: ['solo', 'mixed']
-        version: ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.3-alpha.2', '0.2.3-alpha.3']
+        version: ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4']
     env:
       RELAY_MODE: ${{ matrix.mode }}
       VERSION: ${{ matrix.version }}

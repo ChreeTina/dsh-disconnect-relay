@@ -1,0 +1,19 @@
+name: Promote frozen Relay 0.3.11
+on:
+  push:
+    branches: [ci/promote-frozen-relay-0311-approved]
+jobs:
+  promote:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: {actions: read, contents: write}
+    concurrency: relay-release-0311
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Verify gates, fast-forward main, publish tested bytes and re-download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTE_APPROVED: 'yes'
+        run: bash ci/release/promote.sh

@@ -36,22 +36,39 @@ export async function inventory(page){
 // Start at a new test session using test/mock-overlay.yml, fresh loopback mock on 37921, no subscription or API keys.
 export async function dismissCostNoticeWhenShown(page){
   const dialog=page.getByRole('dialog',{name:/^(Compatibility fix|兼容修复)$/})
-  await page.addLocatorHandler(dialog,async visible=>{
-    // The community package can show its migration question only after A's first use.
-    // Decline its OPTIONAL history migration using its own visible button; never force a click past a modal.
-    await visible.getByRole('button',{name:/^(Keep status quo|保持现状)$/}).click()
-    await visible.waitFor({state:'hidden',timeout:6000})
-    console.log('Dismissed the optional cost-history migration with Keep status quo.')
-  },{times:2})
   const intro=page.locator('dialog.cm-context-intro[aria-labelledby="cm-context-intro-title"]').filter({
     has:page.getByRole('heading',{name:/^(See context usage and costs together|让上下文占用与费用一起可见)$/})
   })
-  await page.addLocatorHandler(intro,async visible=>{
-    // Decline optional context-cost integration (not the separate history migration).
-    await visible.getByRole('button',{name:/^(Not now|暂不启用)$/}).click()
-    await visible.waitFor({state:'hidden',timeout:6000})
-    console.log('Declined optional context-cost integration with Not now.')
-  },{times:2})
+  const buttons=[
+    dialog.getByRole('button',{name:/^(Keep status quo|保持现状)$/}),
+    intro.getByRole('button',{name:/^(Not now|暂不启用)$/}),
+  ]
+  // The optional cost/history onboarding dialogs may stack in either order.
+  // Only the screen's actual topmost ordinary button can be clicked by a user.
+  // Never force an obscured click, choose migration, or alter a preference to skip the dialog.
+  await page.addLocatorHandler(dialog.or(intro).filter({visible:true}).first(),async()=>{
+    for(let attempt=0;attempt<35;attempt++){
+      if(!await dialog.isVisible()&&!await intro.isVisible())return
+      let acted=false
+      for(const button of buttons){
+        if(!await button.isVisible())continue
+        const hits=await button.evaluate(el=>{
+          const r=el.getBoundingClientRect(), hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+          return !!hit&&el.contains(hit)
+        }).catch(()=>false)
+        if(!hits)continue
+        try{
+          const label=(await button.innerText()).trim()
+          await button.click({timeout:1200})
+          console.log('Declined visible optional community dialog:',label)
+          acted=true;break
+        }catch{} // If another native modal appeared between hit-test and click, recheck both.
+      }
+      await page.waitForTimeout(acted?120:220)
+    }
+    throw Error('Visible community onboarding remained blocked; no click was forced')
+  },{noWaitAfter:true})
+
 }
 export async function switchOnce(page,observeActive,streamStop=false){
   await guard(page)

@@ -9,7 +9,7 @@ import {nativeGate,evaluate} from './probe.mjs'
 const scheme=process.argv[2],tar=process.env.RELAY_DESKTOP_TAR
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
-assert.equal(basename(tar),'dsh-disconnect-relay-0.3.10.tgz')
+assert.equal(basename(tar),'dsh-disconnect-relay-0.3.11.tgz')
 assert.equal(createHash('sha256').update(await readFile(tar)).digest('hex'),process.env.RELAY_VERIFIED_SHA)
 const spec='file:'+resolve(tar).split(String.fromCharCode(92)).join('/')
 const welcome=pathToFileURL(resolve('apps/desktop/renderer/welcome.html')).href
@@ -60,12 +60,12 @@ const exp=`(async()=>{
   const send=window.__DSH_TRANSPORT__?.fetch?.bind(window.__DSH_TRANSPORT__)||window.fetch.bind(window);
   const response=await send(target,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},
     body:JSON.stringify({type:'client-request',rpcId:id,method,payload:{args:{spec:${JSON.stringify(spec)},options:{
-    enabled:true,saveExact:true,requestId:id,expected:{name:'dsh-disconnect-relay',version:'0.3.10'}}}}})});
+    enabled:true,saveExact:true,requestId:id,expected:{name:'dsh-disconnect-relay',version:'0.3.11'}}}}})});
   let data;try{data=await response.json()}catch{return {code:response.status,nonJson:true}}
   const valid=data.type==='server-response'&&data.rpcId===id&&data.result?.ok===true;
   const v=valid?data.result.value:{};
   const safe=(s)=>typeof s==='string'&&/^[a-z0-9-]{1,80}$/i.test(s)?s:null;
-  return {code:response.status,valid,application:safe(v.application),stage:safe(v.stage),error:safe(v.error?.code)||safe(data.result?.error?.code),bundle:safe(v.bundle),version:v.version==='0.3.10'?v.version:null}
+  return {code:response.status,valid,application:safe(v.application),stage:safe(v.stage),error:safe(v.error?.code)||safe(data.result?.error?.code),bundle:safe(v.bundle),version:v.version==='0.3.11'?v.version:null}
 })()`
 const result=await evaluate(socket,exp,8*60_000)
 console.log('Desktop install receipt',JSON.stringify(result))
@@ -73,4 +73,4 @@ assert.equal(result.code,200)
 assert.equal(result.valid,true)
 assert.equal(result.application,'applied','Native profile result is not active; do not report Relay compatibility.')
 assert.equal(result.bundle,'dsh-disconnect-relay')
-assert.equal(result.version,'0.3.10')
+assert.equal(result.version,'0.3.11')

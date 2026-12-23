@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process'
 import {nativeGate} from './probe.mjs'
 import {switchOnce,dismissCostNoticeWhenShown,waitStop} from './native-exercises.mjs'
 const host=process.argv[2]
-assert.ok(['0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.4','0.2.3-alpha.2','0.2.3-alpha.3'].includes(host),'out-of-matrix host')
+assert.ok(/^0\.(?:2|3)\.[0-3]-(?:alpha|rc)\.[1-9]$/.test(host),'invalid host');assert.ok(['solo','mixed'].includes(process.env.RELAY_MODE))
 assert.equal(process.platform,'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const dir=resolve(process.env.RELAY_FIXTURE_DIR), root=resolve(process.env.RUNNER_TEMP)
@@ -39,7 +39,7 @@ try{
     const b=await res.json().catch(()=>null), matched=b?.type==='server-response'&&b?.rpcId===rpcId
     const ok=res.ok&&matched&&b.result?.ok===true, value=ok?b.result.value:null
     const code=b?.result?.error?.code, out={http:res.status,matched,ok,code:typeof code==='string'&&/^[a-zA-Z0-9_/-]{1,60}$/.test(code)?code:null}
-    if(method==='pluginManager/listBundles')return {...out,listed:Array.isArray(value)&&value.some(x=>x.name==='dsh-disconnect-relay'||x.bundle==='dsh-disconnect-relay'),array:Array.isArray(value)}
+    if(method==='pluginManager/listBundles')return {...out,listed:Array.isArray(value)&&value.some(x=>x.name==='dsh-disconnect-relay'||x.bundle==='dsh-disconnect-relay'),array:Array.isArray(value),names:Array.isArray(value)?value.map(x=>x.name??x.bundle).filter(Boolean):[]}
     if(method==='pluginInventory/list')return {...out,inventory:Array.isArray(value?.entries)}
     const w=value?.workspace
     const norm=x=>typeof x==='string'?x.split('/').join(String.fromCharCode(92)).toLowerCase():''
@@ -50,7 +50,7 @@ try{
  for(let i=0;i<55;i++){
    const r=await sanitized('pluginManager/listBundles',{}).catch(()=>({http:0,code:'renderer-loading'}))
    const summary=JSON.stringify(r);if(summary!==prev){console.log('Native host after reload:',summary);prev=summary}
-   if(r.ok&&r.array){assert.equal(r.listed,process.env.RELAY_MODE!=='bare','Relay presence did not match control');ready=true;break}
+   if(r.ok&&r.array){assert.equal(r.listed,process.env.RELAY_MODE!=='bare','Relay presence did not match control');if(process.env.RELAY_MODE==='solo')assert.deepEqual(r.names.filter(n=>!n.startsWith('@deepseek-ai/')),['dsh-disconnect-relay'],'solo must contain only Relay in Desktop managed packages');ready=true;break}
    await page.waitForTimeout(950)
  }
  assert.ok(ready,'host management RPC did not resume after reloading')
@@ -83,7 +83,7 @@ try{
  const fresh=page.getByRole('button',{name:/^(New session|新建会话|新会话)$/}).first()
  if(await fresh.isVisible())await fresh.click()
  await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
- const observe=()=>execFileSync(process.execPath,[fileURLToPath(new URL('./mix-managed.mjs',import.meta.url)),host,'observe'],{stdio:'inherit',timeout:45000})
+ const observe=()=>process.env.RELAY_MODE==='solo'?undefined:execFileSync(process.execPath,[fileURLToPath(new URL('./mix-managed.mjs',import.meta.url)),host,'observe'],{stdio:'inherit',timeout:45000})
  if(process.env.RELAY_MODE!=='bare'){
  const verified=await switchOnce(page,observe)
  observe()

@@ -1,11 +1,11 @@
-param([Parameter(Mandatory)][ValidateSet('0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.4','0.2.3-alpha.2','0.2.3-alpha.3')][string]$Version,[Parameter(Mandatory)][string]$Upstream,[Parameter(Mandatory)][string]$Tar)
+param([Parameter(Mandatory)][string]$Version,[Parameter(Mandatory)][string]$Upstream,[Parameter(Mandatory)][string]$Tar)
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Disposable GitHub-hosted Windows worker required; not a live PC.'}
 if (!(Test-Path $env:RUNNER_TEMP)) {throw 'Missing runner temp'}
 $tarPath=(Resolve-Path $Tar).Path
 $env:RELAY_VERIFIED_SHA=(Get-Content (Join-Path (Split-Path $tarPath) 'verified-sha.txt') -Raw).Trim()
 if ($env:RELAY_VERIFIED_SHA -notmatch '^[a-f0-9]{64}$') {throw 'Invalid derivation receipt'}
-if ((Get-FileHash $tarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:RELAY_VERIFIED_SHA) {throw 'Candidate SHA mismatch; this harness expects exact v0.3.10 build.'}
+if ((Get-FileHash $tarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:RELAY_VERIFIED_SHA) {throw 'Candidate SHA mismatch; this harness expects exact frozen v0.3.11 build.'}
 $work=Join-Path $env:RUNNER_TEMP ('relay-desktop-'+[guid]::NewGuid())
 $null=New-Item -ItemType Directory $work
 $env:DSH_HOME=Join-Path $work 'dsh-home'
@@ -46,18 +46,20 @@ try {
   $expectedLine='      relay-old:'
   if([regex]::Matches($overlay,$expectedLine).Count -ne 1){throw 'Cannot scope mock retry policy'}
   $overlay=$overlay.Replace($expectedLine, $expectedLine+"`n        retryPolicy:`n          mode: normal`n          maxRetries: 1`n          retryableCodes: [RATE_LIMIT]`n          backoff: {initialDelayMs: 30000, maxDelayMs: 45000, jitterRatio: 0}")
-  if ($env:RELAY_MODE -ne 'bare') { $overlay+="`n- id: dsh-daruma`n  config:`n    channels: []`n" }
+  if ($env:RELAY_MODE -eq 'mixed') { $overlay+="`n- id: dsh-daruma`n  config:`n    channels: []`n" }
   [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
   $mock=Start-Process -FilePath 'node.exe' -ArgumentList ('"'+(Join-Path $PSScriptRoot 'mock-historical.mjs')+'"') -WorkingDirectory $work -PassThru
   $p=Start-Process -FilePath 'cmd.exe' -ArgumentList @('/d','/c','pnpm.cmd --dir apps/desktop run start') -WorkingDirectory (Get-Location).Path -RedirectStandardOutput "$work/desktop.out" -RedirectStandardError "$work/desktop.err" -PassThru
   try {
     $env:RELAY_DESKTOP_TAR=$tarPath
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'install-on-desktop.mjs'),$scheme)
-    if ($env:RELAY_MODE -ne 'bare') {
-    Checked 'node.exe' @((Join-Path $PSScriptRoot 'probe.mjs'),$Version,'0.3.10',$scheme,(Join-Path $env:RUNNER_TEMP 'relay-native-proof.json'))
+    Checked 'python.exe' @((Join-Path $PSScriptRoot 'installed-payload.py'),$tarPath,$env:DSH_HOME,$env:RELAY_MODE)
+    Checked 'node.exe' @((Join-Path $PSScriptRoot 'probe.mjs'),$Version,'0.3.11',$scheme,(Join-Path $env:RUNNER_TEMP 'relay-native-proof.json'))
+    if ($env:RELAY_MODE -eq 'mixed') {
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'mix-managed.mjs'),$Version,'install')
     }
     Checked 'node.exe' @((Join-Path $PSScriptRoot 'perform-handoff.mjs'),$Version)
+    Checked 'python.exe' @((Join-Path $PSScriptRoot 'installed-payload.py'),$tarPath,$env:DSH_HOME,$env:RELAY_MODE)
     [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'relay-handoff-passed'),$Version)
 
   } finally {

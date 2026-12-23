@@ -95,6 +95,7 @@ export async function switchOnce(page,observeActive,streamStop=false){
   }
   await model.selectOption('relay-model')
   await dialog.getByLabel('接力模板',{exact:true}).selectOption('claude')
+  assert.equal((await stats()).slice(before).filter(x=>x.side==='new').length,0,'B received a request before explicit confirmation')
   await dialog.getByRole('button',{name:'换模型继续',exact:true}).click()
   if(streamStop){
     await page.getByText('B STREAM HAS STARTED',{exact:true}).waitFor({state:'visible',timeout:48000})

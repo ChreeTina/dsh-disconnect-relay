@@ -1,22 +1,23 @@
-name: Historical Windows native compatibility
+name: Frozen 0.3.11 native compatibility (isolated)
 on:
   push:
-    branches: ['ci/relay-legacy-native-1222']
+    branches: ['ci/relay-0311-native-1223']
 concurrency:
-  group: relay-legacy-native-1222
-  cancel-in-progress: true
+  group: relay-0311-native-1223
+  cancel-in-progress: false
 permissions:
   contents: read
+  actions: read
 jobs:
   smoke:
     if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
     name: 'Native ${{ matrix.version }} (${{ matrix.mode }})'
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        mode: ['mixed']
-        version: ['0.2.3-alpha.3']
+        mode: ['solo', 'mixed']
+        version: ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.3-alpha.2', '0.2.3-alpha.3']
     env:
       RELAY_MODE: ${{ matrix.mode }}
       VERSION: ${{ matrix.version }}
@@ -46,20 +47,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
-      - name: Checkout public Relay baseline (no persisted credentials)
+      - name: Checkout immutable Relay fixture (no persisted credentials)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ChreeTina/dsh-disconnect-relay
-          ref: cf7a0dadb18e1e2b470ccb63b8015d081a6c6b67
+          ref: 64f33d7c16840640bf2706eb216c74b982e23275
           path: baseline
           persist-credentials: false
-      - name: Fetch exact release then verify historical manifest-only tar payload
+      - name: Download the single immutable candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 51350678063
+          artifact-ids: 17670335972
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: artifacts
+      - name: Verify frozen candidate and source identity
         shell: pwsh
         run: |
-          New-Item -ItemType Directory artifacts -Force
-          Invoke-WebRequest https://github.com/ChreeTina/dsh-disconnect-relay/releases/download/v0.3.10/dsh-disconnect-relay-0.3.10.tgz -OutFile artifacts/release.tgz
-          python tools/relay-winlab/derive.py artifacts/release.tgz artifacts/dsh-disconnect-relay-0.3.10.tgz $env:VERSION
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $expected='a1ec582f1c7e4ac454fb866aca87482606e3ebe1d6e833164899017f6fba1ac2'
+          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.11.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($got -ne $expected -or $(Get-Content artifacts/verified-sha.txt -Raw).Trim() -ne $expected) {throw 'Frozen artifact SHA mismatch'}
+          if ($(Get-Content artifacts/source-commit.txt -Raw).Trim() -ne '64f33d7c16840640bf2706eb216c74b982e23275') {throw 'Source receipt mismatch'}
+          Write-Host "Exact Relay candidate: $got"
       - name: Use upstream pnpm
         shell: pwsh
         run: |
@@ -75,7 +85,7 @@ jobs:
       - name: Launch actual Electron on Windows
         shell: pwsh
         run: |
-          ./tools/relay-winlab/run-native.ps1 -Version $env:VERSION -Upstream upstream -Tar artifacts/dsh-disconnect-relay-0.3.10.tgz
+          ./tools/relay-winlab/run-native.ps1 -Version $env:VERSION -Upstream upstream -Tar artifacts/dsh-disconnect-relay-0.3.11.tgz
           if ($env:RELAY_MODE -ne 'bare') {Get-Content (Join-Path $env:RUNNER_TEMP relay-native-proof.json) -Raw}
       - name: Summarize this exact host
         if: always()

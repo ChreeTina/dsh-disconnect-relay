@@ -1,0 +1,44 @@
+name: Freeze isolated Relay candidate
+on:
+  push:
+    branches: ['ci/relay-freeze-0311-1223']
+    paths: ['.github/workflows/freeze-candidate.yml']
+permissions: {contents: read}
+jobs:
+  freeze:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 64f33d7c16840640bf2706eb216c74b982e23275
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: {node-version: 24.22.3}
+      - name: Check immutable source, pack once and freeze the bytes
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 64f33d7c16840640bf2706eb216c74b982e23275
+          test "$(git rev-parse HEAD^{tree})" = 0d95086884ed2605daea069d060003ca26abe177
+          test "$(node -p 'require("./package.json").version')" = '0.3.11'
+          npm run check
+          mkdir "$RUNNER_TEMP/frozen"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/frozen" --json
+          cd "$RUNNER_TEMP/frozen"
+          sha256sum dsh-disconnect-relay-0.3.11.tgz | tee verification.txt
+          cut -d' ' -f1 verification.txt > verified-sha.txt
+          printf '%s\n' 64f33d7c16840640bf2706eb216c74b982e23275 > source-commit.txt
+      - name: Store exact tgz, SHA-256 and source receipt
+        id: frozen
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-0311-frozen-64f33d7
+          path: ${{ runner.temp }}/frozen/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Record artifact identity
+        run: |
+          echo 'Artifact ID ${{ steps.frozen.outputs.artifact-id }}' | tee -a "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/frozen/verification.txt" | tee -a "$GITHUB_STEP_SUMMARY"

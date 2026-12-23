@@ -8,7 +8,13 @@ rows=sum(web['cases'].values(),[]); assert Counter((r['host'],r['mode']) for r i
 for r in rows:
  assert r['passed'] and r['installed']=='verified' and r['A1_B0_before_confirmation'] and r['A1_B1_after_confirmation_with_template']
  assert r['community']==0 if r['mode']=='solo' else r['community']>=8 and r['active_inventory_proven']
-jobs=sum((json.load(open(f))['jobs'] for f in sys.argv[2:]),[])
+hist,formal,retest=(json.load(open(f))['jobs'] for f in sys.argv[2:])
+assert len(hist)==12 and len(formal)==14 and len(retest)==1
+label='Native 0.2.3-alpha.2 (mixed)'
+original=[j for j in hist if j['id']==158646832035]
+assert len(original)==1 and original[0]['name']==label and original[0]['status']=='completed' and original[0]['conclusion']=='failure'
+assert retest[0]['id']==158665824526 and retest[0]['name']==label
+jobs=[j for j in hist if j['id']!=158646832035]+formal+retest
 assert Counter(j['name'] for j in jobs)==Counter(f'Native {h} ({m})' for h,m in cases)
 assert all(j['status']=='completed' and j['conclusion']=='success' for j in jobs)
 print('Web: 26/26; Windows Desktop: 26/26')

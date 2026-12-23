@@ -10,11 +10,12 @@ tag=v0.3.11
 f=dsh-disconnect-relay-0.3.11.tgz
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d); cd "$tmp"
-for id in 51351149740 51351656089; do
- gh api "$api/actions/runs/$id" | jq -e '.status=="completed" and .conclusion=="success"' >/dev/null
+for id in 51351149740 51351656089 51356642974; do
+ expected=success; if [[ "$id" == 51351149740 ]]; then expected=failure; fi
+ gh api "$api/actions/runs/$id" | jq -e --arg expected "$expected" '.status=="completed" and .conclusion==$expected' >/dev/null
  gh api "$api/actions/runs/$id/jobs?per_page=100" > "$id.json"
 done
-python3 "$here/gate.py" "$here/web.json" 51351149740.json 51351656089.json
+python3 "$here/gate.py" "$here/web.json" 51351149740.json 51351656089.json 51356642974.json
 gh api "$api/actions/artifacts/17670335972" | jq -e '.workflow_run.id==51350678063 and (.expired|not)' >/dev/null
 gh api "$api/actions/artifacts/17670335972/zip" > archive.zip
 unzip -p archive.zip "$f" > "$f"

@@ -1,0 +1,77 @@
+name: Publish verified Disconnect Relay v0.3.12
+on:
+  push:
+    branches: ['ci/relay-release-v0.3.12']
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: c01f5912bc1e59adca330030fa97891cd600c9a6
+  PACKAGE_SHA: f7cbe15da4da0fca5a86abf824e799760c477d8481104fe2a184d503054e7d98
+  TAG: v0.3.12
+jobs:
+  build:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c01f5912bc1e59adca330030fa97891cd600c9a6
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.24.0
+      - name: Verify and assemble exact validated package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git ls-remote https://github.com/ChreeTina/dsh-disconnect-relay.git refs/heads/main | cut -f1)" = "$SOURCE_SHA"
+          npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          npm pack --ignore-scripts
+          echo "$PACKAGE_SHA  dsh-disconnect-relay-0.3.12.tgz" | sha256sum -c -
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-release-package
+          path: dsh-disconnect-relay-0.3.12.tgz
+          if-no-files-found: error
+          retention-days: 1
+  release:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-release-package
+      - name: Publish exact release once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote https://github.com/ChreeTina/dsh-disconnect-relay.git refs/heads/main | cut -f1)" = "$SOURCE_SHA"
+          echo "$PACKAGE_SHA  dsh-disconnect-relay-0.3.12.tgz" | sha256sum -c -
+          set +e
+          git ls-remote --exit-code https://github.com/ChreeTina/dsh-disconnect-relay.git "refs/tags/$TAG" >/dev/null
+          tag_status=$?
+          set -e
+          if [ "$tag_status" -ne 2 ]; then
+            echo "Existing tag or an unverifiable remote; no overwrite." >&2
+            exit 1
+          fi
+          if gh release view "$TAG" -R ChreeTina/dsh-disconnect-relay >/dev/null 2>&1; then
+            echo "Release already exists; no overwrite." >&2
+            exit 1
+          fi
+          gh release create "$TAG" dsh-disconnect-relay-0.3.12.tgz -R ChreeTina/dsh-disconnect-relay --target "$SOURCE_SHA" --title "$TAG" --notes-file <(printf '%s\n' '新增 DSH 0.3.0-rc.5 Web 和 Windows 桌面版支持。接力与重试逻辑不变。' 'Adds DSH 0.3.0-rc.5 support on Web and Windows Desktop. Handoff and retry behavior is unchanged.')
+          gh release view "$TAG" -R ChreeTina/dsh-disconnect-relay --json tagName,isDraft,publishedAt,assets,url
+          remote_tags=$(git ls-remote https://github.com/ChreeTina/dsh-disconnect-relay.git "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          tag_commit=$(printf '%s\n' "$remote_tags" | awk '$2 ~ /\^\{\}$/ {print $1;found=1} END {if(!found) exit 1}') || tag_commit=$(printf '%s\n' "$remote_tags" | awk '$2 !~ /\^\{\}$/ {print $1}')
+          test "$tag_commit" = "$SOURCE_SHA"
+          mkdir -p /tmp/relay-release-check
+          gh release download "$TAG" -R ChreeTina/dsh-disconnect-relay -p dsh-disconnect-relay-0.3.12.tgz -D /tmp/relay-release-check
+          echo "$PACKAGE_SHA  /tmp/relay-release-check/dsh-disconnect-relay-0.3.12.tgz" | sha256sum -c -

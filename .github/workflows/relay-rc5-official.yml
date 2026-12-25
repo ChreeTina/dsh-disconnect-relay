@@ -109,7 +109,7 @@ jobs:
           $helper=(Resolve-Path tools/relay-winlab/installed-payload.py).Path
           $src=[IO.File]::ReadAllText($helper)
           if(!$src.Contains('0.3.11')){throw 'Unrecognized installed payload helper'}
-          [IO.File]::WriteAllText($helper,$src.Replace('0.3.11','0.3.12'))
+          [IO.File]::WriteAllText($helper,$src.Replace('0.3.11','0.3.12').Replace('0\.3\.11','0\.3\.12'))
           $mock=Start-Process node.exe -ArgumentList ('"'+(Resolve-Path tools/relay-winlab/mock-historical.mjs).Path+'"') -WorkingDirectory $root -WindowStyle Hidden -PassThru
           $proc=$null
           try {

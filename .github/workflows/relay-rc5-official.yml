@@ -1,0 +1,126 @@
+name: RC5 official Windows Desktop compatibility
+on:
+  push:
+    branches: ['ci/relay-rc5-official-1225']
+permissions:
+  contents: read
+concurrency:
+  group: relay-rc5-official-1225
+  cancel-in-progress: true
+jobs:
+  official:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 65
+    env:
+      VERSION: 0.3.0-rc.5
+      RELAY_MODE: solo
+    steps:
+      - name: Set exact LF checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ChreeTina/dsh-disconnect-relay
+          ref: 64f33d7c16840640bf2706eb216c74b982e23275
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.24.0
+      - name: Reconstruct exact tested candidate
+        shell: pwsh
+        run: |
+          npm install -g npm@11.21.3 --no-audit --no-fund
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          $f=(Resolve-Path baseline/package.json).Path
+          $s=[IO.File]::ReadAllText($f)
+          $needle='0.3.0-rc.4"'
+          if([regex]::Matches($s,[regex]::Escape($needle)).Count -ne 2){throw 'Unexpected manifest'}
+          [IO.File]::WriteAllText($f,$s.Replace($needle,'0.3.0-rc.4 || 0.3.0-rc.5"'))
+          $dest=Join-Path (Get-Location) artifacts
+          New-Item -ItemType Directory $dest | Out-Null
+          Push-Location baseline
+          try {npm pack --ignore-scripts --pack-destination $dest; if($LASTEXITCODE){exit $LASTEXITCODE}} finally {Pop-Location}
+          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.11.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($got -ne '3156fbc01e9bbfa0d956d19d04e9ab7c14377b2cdc9b01899075446f09f37aad'){throw "Candidate SHA mismatch: $got"}
+          $got | Set-Content artifacts/verified-sha.txt
+          Write-Host "Exact candidate $got"
+          npm install --prefix tools/relay-winlab --ignore-scripts --no-audit --no-fund --no-package-lock --no-save playwright-core@1.57.0
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - name: Verify official signed RC5 Windows installer
+        shell: pwsh
+        run: |
+          $exe=Join-Path $env:RUNNER_TEMP 'dsh-rc5.exe'
+          Invoke-WebRequest -Uri 'https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.5-win-x64.exe' -OutFile $exe
+          if((Get-Item $exe).Length -ne 312752944){throw 'Length mismatch'}
+          $expected='4yCg1u5eZXULCDoK/B628OdpjNvcCWxz1aKSPz2rjsPCGxCPwSFj8DII0vpZb49oniVvpO3u+Embvk47gbeiXA=='
+          $stream=[IO.File]::OpenRead($exe)
+          try{$hash=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($stream))}finally{$stream.Dispose()}
+          if($hash -ne $expected){throw 'SHA512 mismatch'}
+          $sig=Get-AuthenticodeSignature -LiteralPath $exe
+          Write-Host "Installer signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if($sig.Status -ne 'Valid'){throw 'Authenticode not valid'}
+          "Official RC5 installer SHA512 and Authenticode verified." >> $env:GITHUB_STEP_SUMMARY
+      - name: Install official Electron application and exercise Relay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable runner only'}
+          $root=Join-Path $env:RUNNER_TEMP ('rc5-'+[guid]::NewGuid())
+          $install=Join-Path $root 'app'
+          New-Item -ItemType Directory $root | Out-Null
+          $env:DSH_HOME=Join-Path $root 'dsh-home'
+          $env:DSH_DESKTOP_USER_DATA_DIR=Join-Path $root 'electron-profile'
+          $env:DSH_DESKTOP_RENDERER_DEBUG_PORT='9222'
+          $env:DSH_DESKTOP_OPEN_DEVTOOLS='0'
+          $env:DSH_TELEMETRY_MODE='DISABLED'
+          $env:RELAY_TEST_KEY='local-fixture-only'
+          $env:RELAY_API_PORT='37921'
+          $env:RELAY_FIXTURE_DIR=Join-Path $root 'fixture-workspace'
+          New-Item -ItemType Directory -Force $env:DSH_HOME,$env:RELAY_FIXTURE_DIR | Out-Null
+          $overlay=[IO.File]::ReadAllText((Resolve-Path baseline/test/mock-overlay.yml).Path)
+          if([regex]::Matches($overlay,'baseURL: http://127.0.0.1:37921/(old|new)/v1').Count -ne 2){throw 'Unexpected local-only fixture'}
+          $line='      relay-old:'
+          if([regex]::Matches($overlay,$line).Count -ne 1){throw 'Unexpected retry fixture'}
+          $overlay=$overlay.Replace($line,$line+[Environment]::NewLine+"        retryPolicy:`n          mode: normal`n          maxRetries: 1`n          retryableCodes: [RATE_LIMIT]`n          backoff: {initialDelayMs: 30000, maxDelayMs: 45000, jitterRatio: 0}")
+          [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
+          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.11.tgz).Path
+          $env:RELAY_VERIFIED_SHA=(Get-Content artifacts/verified-sha.txt -Raw).Trim()
+          if(Get-NetTCPConnection -LocalPort 9222,37921 -State Listen -ErrorAction SilentlyContinue){throw 'Fixture ports occupied'}
+          $installer=Start-Process -FilePath (Join-Path $env:RUNNER_TEMP 'dsh-rc5.exe') -ArgumentList @('/S',"/D=$install") -WindowStyle Hidden -PassThru
+          if(!$installer.WaitForExit(300000)){throw 'Installer timeout'}
+          if($installer.ExitCode -ne 0){throw "Installer exit $($installer.ExitCode)"}
+          if(!(Test-Path (Join-Path $install 'resources/app.asar'))){throw 'Installed app.asar missing'}
+          $apps=@(Get-ChildItem -LiteralPath $install -File -Filter '*.exe'|Where-Object {$_.Name -notmatch 'uninstall|helper|crash|update' -and $_.Name -match 'deepseek|harness|dsh'})
+          if($apps.Count -ne 1){throw 'Expected exactly one installed desktop executable'}
+          $app=$apps[0]
+          Write-Host "Installed Desktop executable $($app.Name) version $($app.VersionInfo.ProductVersion)"
+          $env:RELAY_OFFICIAL_WELCOME=Join-Path $install 'resources/app.asar/renderer/welcome.html'
+          $h=(Resolve-Path tools/relay-winlab/install-on-desktop.mjs).Path
+          $js=[IO.File]::ReadAllText($h)
+          $old="resolve('apps/desktop/renderer/welcome.html')"
+          if([regex]::Matches($js,[regex]::Escape($old)).Count -ne 1){throw 'Unexpected welcome helper'}
+          [IO.File]::WriteAllText($h,$js.Replace($old,'resolve(process.env.RELAY_OFFICIAL_WELCOME)'))
+          $mock=Start-Process node.exe -ArgumentList ('"'+(Resolve-Path tools/relay-winlab/mock-historical.mjs).Path+'"') -WorkingDirectory $root -WindowStyle Hidden -PassThru
+          $proc=$null
+          try {
+            $proc=Start-Process -FilePath $app.FullName -ArgumentList '--remote-debugging-port=9222' -PassThru
+            node tools/relay-winlab/install-on-desktop.mjs dsh-app
+            if($LASTEXITCODE){throw 'Native plugin install failed'}
+            python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME solo
+            if($LASTEXITCODE){throw 'Native payload mismatch'}
+            node tools/relay-winlab/probe.mjs 0.3.0-rc.5 0.3.11 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
+            if($LASTEXITCODE){throw 'Actual native host readback failed'}
+            Get-Content (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json') -Raw
+            "Native Electron RC5 candidate installation and host diagnostics readback passed." >> $env:GITHUB_STEP_SUMMARY
+            node tools/relay-winlab/perform-handoff.mjs 0.3.0-rc.5
+            if($LASTEXITCODE){throw 'Native handoff exercise failed'}
+            "Native handoff/stop exercise passed." >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if($mock -and !$mock.HasExited){Stop-Process -Id $mock.Id -Force}
+            if($proc -and !$proc.HasExited){& taskkill /T /F /PID $proc.Id | Out-Null}
+          }

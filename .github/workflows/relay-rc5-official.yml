@@ -1,4 +1,4 @@
-name: RC5 official Windows Desktop mixed plugins
+name: Frozen 0.3.12 official RC5 native acceptance
 on:
   push:
     branches: ['ci/relay-rc5-official-1225']
@@ -12,9 +12,14 @@ jobs:
     if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
     runs-on: windows-2025
     timeout-minutes: 65
+    name: 'Native RC5 (${{ matrix.mode }})'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ['solo', 'mixed']
     env:
       VERSION: 0.3.0-rc.5
-      RELAY_MODE: mixed
+      RELAY_MODE: ${{ matrix.mode }}
     steps:
       - name: Set exact LF checkout
         shell: pwsh
@@ -25,7 +30,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ChreeTina/dsh-disconnect-relay
-          ref: 64f33d7c16840640bf2706eb216c74b982e23275
+          ref: c01f5912bc1e59adca330030fa97891cd600c9a6
           path: baseline
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -36,17 +41,13 @@ jobs:
         run: |
           npm install -g npm@11.21.3 --no-audit --no-fund
           if($LASTEXITCODE){exit $LASTEXITCODE}
-          $f=(Resolve-Path baseline/package.json).Path
-          $s=[IO.File]::ReadAllText($f)
-          $needle='0.3.0-rc.4"'
-          if([regex]::Matches($s,[regex]::Escape($needle)).Count -ne 2){throw 'Unexpected manifest'}
-          [IO.File]::WriteAllText($f,$s.Replace($needle,'0.3.0-rc.4 || 0.3.0-rc.5"'))
+          if((Get-Content baseline/package.json -Raw|ConvertFrom-Json).version -ne '0.3.12'){throw 'Wrong release candidate'}
           $dest=Join-Path (Get-Location) artifacts
           New-Item -ItemType Directory $dest | Out-Null
           Push-Location baseline
           try {npm pack --ignore-scripts --pack-destination $dest; if($LASTEXITCODE){exit $LASTEXITCODE}} finally {Pop-Location}
-          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.11.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
-          if($got -ne '3156fbc01e9bbfa0d956d19d04e9ab7c14377b2cdc9b01899075446f09f37aad'){throw "Candidate SHA mismatch: $got"}
+          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.12.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($got -ne 'f7cbe15da4da0fca5a86abf824e799760c477d8481104fe2a184d503054e7d98'){throw "Candidate SHA mismatch: $got"}
           $got | Set-Content artifacts/verified-sha.txt
           Write-Host "Exact candidate $got"
           npm install --prefix tools/relay-winlab --ignore-scripts --no-audit --no-fund --no-package-lock --no-save playwright-core@1.57.0
@@ -88,7 +89,7 @@ jobs:
           if([regex]::Matches($overlay,$line).Count -ne 1){throw 'Unexpected retry fixture'}
           $overlay=$overlay.Replace($line,$line+[Environment]::NewLine+"        retryPolicy:`n          mode: normal`n          maxRetries: 1`n          retryableCodes: [RATE_LIMIT]`n          backoff: {initialDelayMs: 30000, maxDelayMs: 45000, jitterRatio: 0}")
           [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
-          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.11.tgz).Path
+          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.12.tgz).Path
           $env:RELAY_VERIFIED_SHA=(Get-Content artifacts/verified-sha.txt -Raw).Trim()
           if(Get-NetTCPConnection -LocalPort 9222,37921 -State Listen -ErrorAction SilentlyContinue){throw 'Fixture ports occupied'}
           $installer=Start-Process -FilePath (Join-Path $env:RUNNER_TEMP 'dsh-rc5.exe') -ArgumentList @('/S',"/D=$install") -WindowStyle Hidden -PassThru
@@ -104,29 +105,35 @@ jobs:
           $js=[IO.File]::ReadAllText($h)
           $old="resolve('apps/desktop/renderer/welcome.html')"
           if([regex]::Matches($js,[regex]::Escape($old)).Count -ne 1){throw 'Unexpected welcome helper'}
-          [IO.File]::WriteAllText($h,$js.Replace($old,'resolve(process.env.RELAY_OFFICIAL_WELCOME)'))
+          [IO.File]::WriteAllText($h,$js.Replace($old,'resolve(process.env.RELAY_OFFICIAL_WELCOME)').Replace('0.3.11','0.3.12'))
+          $helper=(Resolve-Path tools/relay-winlab/installed-payload.py).Path
+          $src=[IO.File]::ReadAllText($helper)
+          if(!$src.Contains('0.3.11')){throw 'Unrecognized installed payload helper'}
+          [IO.File]::WriteAllText($helper,$src.Replace('0.3.11','0.3.12'))
           $mock=Start-Process node.exe -ArgumentList ('"'+(Resolve-Path tools/relay-winlab/mock-historical.mjs).Path+'"') -WorkingDirectory $root -WindowStyle Hidden -PassThru
           $proc=$null
           try {
             $proc=Start-Process -FilePath $app.FullName -ArgumentList '--remote-debugging-port=9222' -PassThru
             node tools/relay-winlab/install-on-desktop.mjs dsh-app
             if($LASTEXITCODE){throw 'Native plugin install failed'}
-            python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME mixed
+            python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME $env:RELAY_MODE
             if($LASTEXITCODE){throw 'Native payload mismatch'}
-            node tools/relay-winlab/probe.mjs 0.3.0-rc.5 0.3.11 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
+            node tools/relay-winlab/probe.mjs 0.3.0-rc.5 0.3.12 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
             if($LASTEXITCODE){throw 'Actual native host readback failed'}
             Get-Content (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json') -Raw
             "Native Electron RC5 candidate installation and host diagnostics readback passed." >> $env:GITHUB_STEP_SUMMARY
-            [IO.File]::WriteAllText((Resolve-Path tools/relay-winlab/mixed-lock.json).Path,'{"0.3.0-rc.5":[{"name":"dsh-codex-subscription","version":"3.3.0","sha256":"2303fac362f942aeaa9c513da0d6d0d44452b9a9bd27334d18286a603190acc4"},{"name":"dsh-plugin-subscriptions","version":"0.10.0","sha256":"96a257bcb76625ff5324130efa98f96bf9a359a979a3cbb2c9f56ec07cffde29"},{"name":"dsh-context","version":"0.97.0","sha256":"fa670ef175c45290c48b3314969fcd4f65c92f179009681e92c45bee429e6916"},{"name":"dsh-chat-import","version":"0.26.10","sha256":"9984daeac9ef0b35ed30f03c93105eeafab8f4cff5ec83de270faa28d4c27dc1"},{"name":"dshmarket","version":"1.88.1","sha256":"d25ee822a1b1bbd61ac153036ee58cb2a8c899785ed4259a2803e45d53a135e7"},{"name":"dsh-llm-retry-settings","version":"0.1.20","sha256":"11b4c3c698e182df521935c074a7358ced941fdc02387a20768be5582369c587"},{"name":"dsh-better-sidebar","version":"0.35.1","sha256":"05f7d18476b805facc821f70fffe71624c84e4566a0520be5839a63c16434ae6"},{"name":"dsh-cost-meter","version":"1.9.120","sha256":"9fe56a88a231b3c5910d0885a41bf1299ce47d59a51a424f3a1bff0682b04a00"},{"name":"dsh-client-auto-continue","version":"0.24.1","sha256":"15e1e43d69a5d418fdd891127c0815af772fe2da015a7154cb4782f4e9b3ca35"}]}')
-            node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 install
-            if($LASTEXITCODE){throw 'Mixed plugin installs failed'}
-            node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 observe
-            if($LASTEXITCODE){throw 'Fewer than eight real active community plugins'}
+            if($env:RELAY_MODE -eq 'mixed') {
+              [IO.File]::WriteAllText((Resolve-Path tools/relay-winlab/mixed-lock.json).Path,'{"0.3.0-rc.5":[{"name":"dsh-codex-subscription","version":"3.3.0","sha256":"2303fac362f942aeaa9c513da0d6d0d44452b9a9bd27334d18286a603190acc4"},{"name":"dsh-plugin-subscriptions","version":"0.10.0","sha256":"96a257bcb76625ff5324130efa98f96bf9a359a979a3cbb2c9f56ec07cffde29"},{"name":"dsh-context","version":"0.97.0","sha256":"fa670ef175c45290c48b3314969fcd4f65c92f179009681e92c45bee429e6916"},{"name":"dsh-chat-import","version":"0.26.10","sha256":"9984daeac9ef0b35ed30f03c93105eeafab8f4cff5ec83de270faa28d4c27dc1"},{"name":"dshmarket","version":"1.88.1","sha256":"d25ee822a1b1bbd61ac153036ee58cb2a8c899785ed4259a2803e45d53a135e7"},{"name":"dsh-llm-retry-settings","version":"0.1.20","sha256":"11b4c3c698e182df521935c074a7358ced941fdc02387a20768be5582369c587"},{"name":"dsh-better-sidebar","version":"0.35.1","sha256":"05f7d18476b805facc821f70fffe71624c84e4566a0520be5839a63c16434ae6"},{"name":"dsh-cost-meter","version":"1.9.120","sha256":"9fe56a88a231b3c5910d0885a41bf1299ce47d59a51a424f3a1bff0682b04a00"},{"name":"dsh-client-auto-continue","version":"0.24.1","sha256":"15e1e43d69a5d418fdd891127c0815af772fe2da015a7154cb4782f4e9b3ca35"}]}')
+              node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 install
+              if($LASTEXITCODE){throw 'Mixed plugin installs failed'}
+              node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 observe
+              if($LASTEXITCODE){throw 'Fewer than eight real active community plugins'}
+            }
             node tools/relay-winlab/perform-handoff.mjs 0.3.0-rc.5
             if($LASTEXITCODE){throw 'Native handoff exercise failed'}
-            python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME mixed
+            python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME $env:RELAY_MODE
             if($LASTEXITCODE){throw 'Native payload changed during mixed exercise'}
-            "Native mixed handoff/stop exercise passed." >> $env:GITHUB_STEP_SUMMARY
+            "Native handoff/stop exercise passed." >> $env:GITHUB_STEP_SUMMARY
           } finally {
             if($mock -and !$mock.HasExited){Stop-Process -Id $mock.Id -Force}
             if($proc -and !$proc.HasExited){& taskkill /T /F /PID $proc.Id | Out-Null}

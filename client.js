@@ -633,7 +633,7 @@ window.__ModuleLoader__.load({
               visiblePreview.pending?sub('生成预览中…'):visiblePreview.text?pre('模拟接力通知',visiblePreview.text):
                 h('div',{role:'alert'},'预览生成失败，请重试。')):null)))
     }
-    const relayVersion='0.3.11'
+    const relayVersion='0.3.12'
     const backendReportSchema='dsh-disconnect-relay/diagnostics-v1'
     const localReportSchema='dsh-disconnect-relay/diagnostics-local-v1'
     function diagnosticAttempt(signal){

@@ -4,7 +4,7 @@
 
 If you lose your connection, hit a rate limit, or run out of quota, you can switch models in the same DSH chat. Instead of sending just “continue,” Disconnect Relay tells the new model what’s already done and what still needs checking so it can pick up the original plan. If you’d rather stay with the current model, you can adjust DSH’s default retry count and the delay between retries in seconds.
 
-Supported on DSH Web and Windows Desktop: 0.2.2-rc.1 through rc.5, 0.2.3-alpha.2 through alpha.4, 0.3.0-alpha.1, and 0.3.0-rc.1 through rc.4.
+Supported on DSH Web and Windows Desktop: 0.2.2-rc.1 through rc.5, 0.2.3-alpha.2 through alpha.4, 0.3.0-alpha.1, and 0.3.0-rc.1 through rc.5.
 
 ## After a failed request
 

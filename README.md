@@ -18,6 +18,16 @@ https://github.com/user-attachments/assets/f69b9578-2b06-4774-96dc-a7b99329f610
 
 支持 DSH Web 和 Windows 桌面版。安装步骤与支持版本见[安装与兼容性](docs/compatibility.md)。
 
+### 交给 Agent 安装
+
+如果你的 AI 可以操作本机，复制下面这段话交给它即可：
+
+```text
+请在这台电脑上安装 DSH 断线接力插件：https://github.com/ChreeTina/dsh-disconnect-relay
+
+识别我正在使用的 DSH 版本和平台，按仓库中的安装说明安装最新兼容版本，并确认插件已成功启用。保留现有对话、设置和其他插件。
+```
+
 ## 使用方法
 
 遇到断网、超时、限流或额度用完时，在输入框旁打开「断线接力」，可选择继续等待、重试当前模型或换模型继续。

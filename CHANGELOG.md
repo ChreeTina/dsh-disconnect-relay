@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.13
+
+- Choose whether to wait for the next user instruction after verification, globally or per model switch. Waiting remains the default.
+- Direct continuation starts read-only. A successful native read and a separate empty-argument verification checkpoint must be recorded before further non-read-only tool steps. Ordinary DSH permissions still apply; unconfirmed mutations or missing evidence require user input.
+- Correlate bounded opaque host call IDs, including composite Responses IDs, without asking models to copy them. Malformed, ambiguous or unmatchable results remain unknown.
+- Keep the existing supported host range; no DSH 0.4 admission added. See compatibility notes for exact candidate validation coverage and the separate real-model experiment.
+
 ## 0.3.12
 
 - Add support for DSH 0.3.0-rc.5 on Web and Windows Desktop. Retry and handoff behavior is unchanged.

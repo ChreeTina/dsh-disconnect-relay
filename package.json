@@ -1,6 +1,6 @@
 {
   "name": "dsh-disconnect-relay",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "Keep DSH on the current model unless you confirm a handoff.",
   "type": "module",
   "main": "./index.mjs",
@@ -33,6 +33,7 @@
   "files": [
     "index.mjs",
     "relay-core.mjs",
+    "verification.mjs",
     "client.js",
     "cordis.patch.yml",
     "skills",

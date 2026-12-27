@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { isAbsolute } from 'node:path'
 import pkg from './package.json' with {type:'json'}
+import { createVerification,registerCheckpoint,checkpointName } from './verification.mjs'
 import { createDiagnostics } from './diagnostics.mjs'
 import { isTemplate, templateConfigKeys, cleanTemplate, presetDrafts, templateText, configuredTemplate, maxTemplateLength } from './templates.mjs'
 import { readFile } from 'node:fs/promises'
@@ -10,9 +11,10 @@ import { templatePreview, hasQuotaTool, makeRelay, retryOverride, allowRetryOver
 
 export const name='dsh-disconnect-relay'
 export const inject=['agents','tools','llm','connection']
-export const defaults=Object.freeze({enabled:true,showComposerButton:true,favoriteProviders:[],promptSeconds:30,customTransient:false,transientRetries:5,transientSeconds:5,quotaRetries:0,quotaSeconds:300,retryProviders:'',...Object.fromEntries(Object.values(templateConfigKeys).map(key=>[key,'']))})
+export const defaults=Object.freeze({waitForInstruction:true,enabled:true,showComposerButton:true,favoriteProviders:[],promptSeconds:30,customTransient:false,transientRetries:5,transientSeconds:5,quotaRetries:0,quotaSeconds:300,retryProviders:'',...Object.fromEntries(Object.values(templateConfigKeys).map(key=>[key,'']))})
 export const Config=z.object({
   ...Object.fromEntries(Object.values(templateConfigKeys).map(key=>[key,z.string().default('').volatile()])),
+  waitForInstruction:z.boolean().default(true).description('核对后等待指令 / Wait after verification').volatile(),
   enabled:z.boolean().default(true).description('启用断线接力 / Enable disconnect relay').volatile(),
   showComposerButton:z.boolean().default(true).description('输入框工具栏常驻按钮 / Always show composer entry').volatile(),
   favoriteProviders:z.array(z.string()).default([]).description('常用来源 / Favorite providers').volatile(),
@@ -71,15 +73,18 @@ function resolveDshVersion() {
 
 export function apply(ctx, config={}) {
   const diagnostic=createDiagnostics()
+  const verification=createVerification()
+  const isCheckpoint=registerCheckpoint(ctx,verification)
   const controllers=new Map()
   const retryCounts=new Map()
   const relayTurn=new Map()
   const read=()=>readConfig(config)
-  function detach(agent) { controllers.delete(agent.session.id); retryCounts.delete(agent.session.id); relayTurn.delete(agent.session.id) }
+  function detach(agent) { verification.expire(agent.session); controllers.delete(agent.session.id); retryCounts.delete(agent.session.id); relayTurn.delete(agent.session.id) }
   function get(agent) {
     if(!agent || agent.session.header.parentSession!==undefined) return undefined
     const key=agent.session.id
     if(controllers.has(key)) return controllers.get(key)
+    const confirmed=new WeakMap()
     const controller=makeRelay({
       route:()=>agent.model.current(),
       events:()=>agent.session.snapshotEvents(),
@@ -88,8 +93,8 @@ export function apply(ctx, config={}) {
       isIdle:()=>agent.status==='idle',
       cancel:()=>agent.cancel({kind:'hook',reason:'User confirmed switching relay model'},{keepInbox:true}),
       select:r=>agent.model.select(r),
-      message:text=>Object.freeze({id:randomUUID(),role:'user',content:Object.freeze([{type:'text',text}]),source:Object.freeze({kind:name,form:'notice',summary:'断线接力 / Disconnect relay'})}),
-      start:m=>agent.followup(m),
+      message:(text,binding)=>{const message=Object.freeze({id:randomUUID(),role:'user',content:Object.freeze([{type:'text',text}]),source:Object.freeze({kind:name,form:'notice',summary:'断线接力 / Disconnect relay'})});confirmed.set(message,binding);return message},
+      start:m=>{verification.arm(agent,m,confirmed.get(m));confirmed.delete(m);try{return agent.followup(m)}catch(err){verification.expire(agent.session);throw err}},
       take:id=>agent.inbox.remove(id),
       park:m=>agent.inbox.prepend('next-turn',m),
     },read)
@@ -101,6 +106,7 @@ export function apply(ctx, config={}) {
   })
   ctx.on('agent/disposed',({agent})=>detach(agent))
   ctx.on('session/event',(session,event)=>{
+    verification.event(session,event)
     if(event.type==='turn/start' || event.type==='turn/end') {
       retryCounts.delete(session.id)
       relayTurn.delete(session.id)
@@ -148,13 +154,19 @@ export function apply(ctx, config={}) {
   },{prepend:true})
 
   ctx.effect(()=>ctx.tools.guard(exec=>{
-    if(!exec.agent || READ_ONLY.has(exec.name)) return
+    if(!exec.agent)return
+    if(READ_ONLY.has(exec.name)){
+      if(exec.name==='read' && read().enabled)verification.noteRead(exec)
+      return
+    }
     const session=exec.agent.session
     if(controllers.get(session.id)?.snapshot().phase!=='resuming') {
       if(!relayTurn.has(session.id))relayTurn.set(session.id,hasOpenRelayNotice(session.snapshotEvents()))
       if(!relayTurn.get(session.id))return
     }
+    if(read().enabled && ((exec.name===checkpointName && isCheckpoint(exec) && verification.visible(exec.agent)) || verification.permits(exec)))return
     diagnostic.record('read-only-block','blocked')
+    if(read().enabled && verification.visible(exec.agent))return 'This relay is still in read-only verification. Inspect the relevant file with read. In the next model step call relay_verify_continue alone with {}, then continue the original task after success. If the tool or evidence is unavailable, stop and ask the user.'
     return 'The first relay turn is for read-only verification. Do not replay side effects; use a later user turn after checking what happened.'
   }), 'disconnect-relay: read-only first turn')
 
@@ -179,7 +191,7 @@ export function apply(ctx, config={}) {
       const url=new URL(req.url)
       const id=url.searchParams.get('session')
       const action=url.searchParams.get('action')
-      const prefs=()=>{const {enabled,showComposerButton,promptSeconds}=read();return {enabled,showComposerButton,promptSeconds}}
+      const prefs=()=>{const {enabled,showComposerButton,promptSeconds,waitForInstruction}=read();return {enabled,showComposerButton,promptSeconds,waitForInstruction:waitForInstruction!==false}}
       if(req.method==='GET' && action==='support-diagnostics'){
         const settings=read()
         return reply({ok:true,report:diagnostic.report({
@@ -209,11 +221,11 @@ export function apply(ctx, config={}) {
         try{
           const raw=await req.text()
           if(raw.length>14000)return bad('too-large',413)
-          const {profile,override}=JSON.parse(raw)
+          const {profile,override,waitForInstruction}=JSON.parse(raw)
           if(!isTemplate(profile)||profile==='auto'||typeof override!=='string'||
             (override!==''&&!cleanTemplate(override))||(profile==='custom'&&!cleanTemplate(override)))
             return bad('invalid-template',400)
-          return reply({ok:true,text:templatePreview(profile,override)})
+          return reply({ok:true,text:templatePreview(profile,override,waitForInstruction!==false)})
         }catch{return bad('invalid-action',400)}
       }
       if(!textId(id))return bad('invalid-session',400)
@@ -255,6 +267,7 @@ export function apply(ctx, config={}) {
         return reply(done,done.ok?200:409)
       }
       if(!['switch','resume-retained'].includes(body.action) || !textId(body.provider) || !textId(body.model))return bad('invalid-action',400)
+      if(body.waitForInstruction!==undefined && typeof body.waitForInstruction!=='boolean')return bad('invalid-action',400)
       const template=body.template??'generic'
       if(!isTemplate(template))return bad('invalid-template',400)
       // Validate the exact advertised route, but never ping a model or predict quota.
@@ -269,10 +282,10 @@ export function apply(ctx, config={}) {
       }
       // The asynchronous catalog check can outlive a successful old retry.
       if(req.signal.aborted || ctx.agents.get(id)!==agent || controllers.get(id)!==c){diagnostic.record('handoff','stale');return bad('stale')}
-      const done=body.action==='switch' ? await c.confirm(body.id,target,{template}): await c.resumeRetained(body.id,target,{template})
+      const done=body.action==='switch' ? await c.confirm(body.id,target,{template,waitForInstruction:body.waitForInstruction}): await c.resumeRetained(body.id,target,{template,waitForInstruction:body.waitForInstruction})
       diagnostic.record('handoff',done.reason)
       return reply(done,done.ok?200:409)
     },
   }), 'disconnect-relay: authenticated browser controls')
-  ctx.effect(()=>()=>{controllers.clear();retryCounts.clear();relayTurn.clear();diagnostic.clear()}, 'disconnect-relay: session state')
+  ctx.effect(()=>()=>{verification.clear();controllers.clear();retryCounts.clear();relayTurn.clear();diagnostic.clear()}, 'disconnect-relay: session state')
 }

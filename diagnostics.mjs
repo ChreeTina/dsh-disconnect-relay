@@ -28,7 +28,7 @@ export function createDiagnostics(now=()=>Date.now()) {
       relay:version(relay),dsh:version(dsh),node:version(node),
       platform:os.has(platform)?platform:null,arch:arch.has(cpu)?cpu:null,
       settings:{
-        enabled:settings.enabled===true,showComposerButton:settings.showComposerButton===true,
+        waitForInstruction:settings.waitForInstruction!==false,enabled:settings.enabled===true,showComposerButton:settings.showComposerButton===true,
         promptSeconds:count(settings.promptSeconds,600),
         favoriteSourceCount:sourceCount(settings.favoriteProviders),
         retrySourceCount:typeof settings.retryProviders==='string'?Math.min(500,new Set(settings.retryProviders.split(/[,，\n]/).map(x=>x.trim()).filter(Boolean)).size):null,

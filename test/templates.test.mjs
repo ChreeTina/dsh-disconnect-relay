@@ -86,3 +86,21 @@ test('editable templates are bounded, profile-local, and never replace the fixed
   assert.match(preview,/example-test/)
   assert.doesNotMatch(preview,/committed/)
 })
+
+
+test('auto-mode prompts verify prior evidence, but permit same-turn continuation only after the explicit checkpoint',async()=>{
+  const {templatePreview}=await import('../relay-core.mjs')
+  const text=handoffText('fixture',events,2,'custom','CUSTOM TEST',false)
+  assert.match(text,/Until the relay verification checkpoint succeeds, use only read-only tools/)
+  assert.match(text,/CUSTOM TEST/)
+  assert.match(text,/failed; effects unverified: write/)
+  assert.match(text,/relay_verify_continue alone/)
+  assert.match(text,/empty object \{\}/)
+  assert.doesNotMatch(text,/readCallId|with the noticeId/)
+  assert.match(text,/potentially mutating action remains unconfirmed/)
+  assert.match(text,/normal host permissions still apply/)
+  assert.doesNotMatch(text,/Wait for the next user message/)
+  assert.doesNotMatch(text,/never include this/)
+  assert.match(templatePreview('generic','',false),/relay_verify_continue/)
+  assert.doesNotMatch(templatePreview('generic','',true),/relay_verify_continue/)
+})

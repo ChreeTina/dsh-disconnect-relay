@@ -18,6 +18,16 @@ Search for `dsh-disconnect-relay` (断线接力) in the DSH plugin marketplace, 
 
 Available for DSH Web and Windows Desktop. See [Installation and compatibility](docs/compatibility.md) for instructions and supported versions.
 
+### Install with an AI agent
+
+If you use an AI agent that can work on your computer, copy the following prompt:
+
+```text
+Please install DSH Disconnect Relay on this computer: https://github.com/ChreeTina/dsh-disconnect-relay
+
+Identify my current DSH version and platform, install the latest compatible release using the repository's instructions, and verify that the plugin is enabled. Keep my existing conversations, settings and other plugins.
+```
+
 ## Usage
 
 After a disconnect, timeout, rate limit or exhausted quota, open **断线接力** next to the message box. Choose whether to keep waiting, retry the current model or switch models.

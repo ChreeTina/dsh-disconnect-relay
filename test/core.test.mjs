@@ -6,16 +6,16 @@ const A={provider:'api',model:'a'},B={provider:'api',model:'b'},C={provider:'api
 const config={enabled:true,promptSeconds:2,customTransient:true,transientRetries:2,
   transientSeconds:5,quotaRetries:0,quotaSeconds:60,retryProviders:'api, api-2'}
 const event=(type,data)=>({type,data})
-function fixture({beforeSelect=()=>{},afterStart=()=>{}}={}) {
+function fixture({beforeSelect=()=>{},afterStart=()=>{},settings=config}={}) {
   const log=[], queued=[], sent=[]
   let route=A, cancellations=0, clock=0
   const relay=makeRelay({
     route:()=>route,events:()=>log,pending:()=>queued,idle:async()=>{},isIdle:()=>true,
-    cancel:()=>{cancellations++},select:r=>{beforeSelect(r);route=r},message:text=>({id:'m'+sent.length,text}),
+    cancel:()=>{cancellations++},select:r=>{beforeSelect(r);route=r},message:(text,meta)=>({id:'m'+sent.length,text,meta}),
     start:m=>{sent.push(m);afterStart(m)},take:id=>{const i=queued.findIndex(x=>x.id===id);return i<0?null:queued.splice(i,1)[0]},
     park:m=>queued.unshift(m),
-  },()=>config,()=>clock)
-  return {relay,observe:(type,data)=>relay.observe(event(type,data)),sent,queued,
+  },()=>settings,()=>clock)
+  return {relay,observe:(type,data)=>{const e=event(type,data);log.push(e);relay.observe(e)},sent,queued,
     time:v=>{clock=v},cancelled:()=>cancellations}
 }
 test('only exact, explicitly listed provider IDs own retries',()=>{
@@ -139,4 +139,50 @@ test('official restart continuation carries read-only only for interrupted relay
   assert.equal(hasOpenRelayNotice([start,relay,completed,start,official]),false)
   assert.equal(hasOpenRelayNotice([start,relay,interrupted,start,official,user]),false)
   assert.equal(hasOpenRelayNotice([start,relay,interrupted,start,user]),false)
+})
+
+
+test('default waits, optional override is bound to one accepted action, and setting false enables auto mode',async()=>{
+  for(const [setting,choice,expected] of [[undefined,undefined,true],[true,false,false],[false,undefined,false],[false,true,true],[false,'false',false]]){
+    const f=fixture({settings:{...config,waitForInstruction:setting}})
+    fail(f,1)
+    const {id}=f.relay.snapshot().offer
+    assert.equal((await f.relay.confirm(id,B,{waitForInstruction:choice})).ok,true)
+    const [sent]=f.sent
+    assert.equal(sent.meta.actionId,id)
+    assert.equal(sent.meta.waitForInstruction,expected)
+    assert.match(sent.text,new RegExp('DSH Relay '+sent.meta.noticeId))
+    assert.equal(sent.text.includes('relay_verify_continue'),!expected)
+    assert.equal(sent.text.includes('Wait for the next user message'),expected)
+  }
+})
+test('manual same-model retry does not enter auto mode even if the setting is off',async()=>{
+  const f=fixture({settings:{...config,waitForInstruction:false}})
+  fail(f,1)
+  assert.equal((await f.relay.confirm(f.relay.snapshot().offer.id,A,{retrySame:true,waitForInstruction:false})).ok,true)
+  assert.equal(f.sent[0].meta.waitForInstruction,true)
+})
+test('auto failure retains both original and fresh evidence and new explicit action identity',async()=>{
+  const f=fixture({settings:{...config,waitForInstruction:false}})
+  f.observe('tool/call',{turn:1,step:1,callId:'prior_read',name:'read'})
+  f.observe('tool/result',{turn:1,step:1,message:{toolCallId:'prior_read',isError:false}})
+  fail(f,1)
+  const firstId=f.relay.snapshot().offer.id
+  assert.equal((await f.relay.confirm(firstId,B)).ok,true)
+  f.observe('turn/start',{turn:2})
+  f.observe('tool/call',{turn:2,step:2,callId:'new_mutation',name:'write'})
+  fail(f,2)
+  const retained=f.relay.snapshot().packet
+  assert.equal(retained.evidence.needsReview,1)
+  assert.equal(retained.evidence.completed,1)
+  assert.equal(retained.evidence.total,2)
+  assert.match(retained.text,/unknown; verify first: write \(new_mutation\)/)
+  assert.notEqual(retained.actionId,firstId)
+  assert.equal((await f.relay.resumeRetained(firstId,C)).reason,'stale')
+  assert.equal((await f.relay.resumeRetained(retained.actionId,C,{waitForInstruction:true})).ok,true)
+  assert.equal(f.sent[1].meta.actionId,retained.actionId)
+  assert.equal(f.sent[1].meta.noticeId,f.sent[0].meta.noticeId)
+  assert.notEqual(f.sent[0].id,f.sent[1].id)
+  assert.equal(f.sent[1].meta.waitForInstruction,true)
+  assert.equal(f.sent[1].meta.evidence.needsReview,1)
 })

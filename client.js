@@ -125,6 +125,7 @@ window.__ModuleLoader__.load({
       const [providerState,setProviderState]=R.useState('idle'),[modelState,setModelState]=R.useState('idle')
       const [providerRead,setProviderRead]=R.useState(0),[modelRead,setModelRead]=R.useState(0)
       const [template,setTemplate]=R.useState('generic'), templateTurn=R.useRef()
+      const [waitChoice,setWaitChoice]=R.useState(null)
       const active=R.useRef(null), actionPending=R.useRef(false), chipRef=R.useRef(null), panelRef=R.useRef(null), manualFocus=R.useRef(false)
       const panelId=R.useId()
       R.useEffect(()=>{
@@ -181,6 +182,9 @@ window.__ModuleLoader__.load({
       },[sessionId])
       const state=data?.state, card=state?.offer, packet=state?.packet, phase=state?.phase
       const id=card?.id||packet?.actionId||''
+      // Never carry an override from an older action or another session.
+      const waitForInstruction=waitChoice?.id===id?waitChoice.value:
+        (data?.waitForInstruction!==false)
       const retainedAction=R.useRef(null)
       R.useEffect(()=>{
         if(packet?.actionId && retainedAction.current && retainedAction.current!==packet.actionId){
@@ -326,7 +330,7 @@ window.__ModuleLoader__.load({
             h('button',{type:'button',style:{...chip,minWidth:36},'aria-label':'收起断线接力',onClick:retain},'×')),
           evidence?.needsReview?h('div',{style:{fontSize:'0.85em',padding:8,border:'1px solid #987046',borderRadius:8}},
             h('strong',null,evidence.needsReview+' 项工具操作需要核对'),
-            h('div',null,'可能已经执行。接力第一轮只能检查，不会重做写入或命令。'),
+            h('div',null,'可能已经执行。先核对实际结果，不会自动重做结果未知的操作。'),
             h('ul',{style:{paddingLeft:18,margin:'4px 0'}},...unverified.slice(0,3).map((x,i)=>
               h('li',{key:i},x.name+'：'+(x.outcome==='unknown'?'结果未知':'报错，实际影响待核对')))),
             evidence.needsReview>3?h('div',null,'另有 '+(evidence.needsReview-3)+' 项待核对。'):null):null,
@@ -340,12 +344,16 @@ window.__ModuleLoader__.load({
             onFocus:pin,onChange:e=>{pin();setTemplate(e.target.value)}},
             ...templates.map(([id,label])=>h('option',{key:id,value:id},label)),
             data?.customTemplateAvailable||template==='custom'?h('option',{value:'custom',disabled:!data?.customTemplateAvailable},'自定义'):null)),
-          h('div',{style:muted},'仅在你确认后切换。接力第一轮只读核对。'),
+          h('label',{style:{display:'flex',alignItems:'center',gap:6,minWidth:0}},
+            h('input',{type:'checkbox','aria-label':'核对后等待指令',checked:waitForInstruction,disabled:!actionable||busy,
+              onChange:e=>{pin();setWaitChoice({id,value:e.target.checked})}}),'核对后等待指令'),
+          h('div',{style:muted},waitForInstruction?'仅在你确认后切换。接手模型先只读核对，再等你发出下一条指令。':
+            '仅在你确认后切换。核对通过后在本轮继续原任务；不能确认的操作仍会停下来。'),
           error||catalogError?h('div',{role:'alert',style:{...muted,color:'#ffb795'}},error||catalogError):null,
           notice?h('div',{role:'status',style:muted},notice):null,
           !disabledSwitch&&quotaHint?.sessionId===sessionId&&quotaHint?.provider===provider&&quotaHint?.modelRead===modelRead&&
             models.some(m=>m.id===model)?h('div',{'data-relay-quota-hint':'',style:muted},
-              '接力首轮暂不能调用「查额度」，界面上的额度显示不受影响。'):null,
+              waitForInstruction?'接力首轮暂不能调用「查额度」，界面上的额度显示不受影响。':'核对通过前暂不能调用「查额度」；界面上的额度显示不受影响。'):null,
           h('div',{style:{display:'flex',gap:6,flexWrap:'wrap'}},
             h('button',{type:'button',style:chip,disabled:catalogBusy||busy,onClick:refreshCatalog},'重新获取列表'),
             h('button',{type:'button',style:chip,onClick:retain},packet?'稍后处理':'继续等待'),
@@ -358,7 +366,7 @@ window.__ModuleLoader__.load({
               }catch{setError('不能访问剪贴板。')}
             }},'复制接力说明'):null,
             h('button',{type:'button',style:{...chip,...primary,opacity:disabledSwitch?0.52:1},
-              disabled:!!disabledSwitch,onClick:()=>perform({action:packet?'resume-retained':'switch',provider,model,template})},'换模型继续'))))
+              disabled:!!disabledSwitch,onClick:()=>perform({action:packet?'resume-retained':'switch',provider,model,template,waitForInstruction})},'换模型继续'))))
     }
     function RelaySlot(props){return h(View,{key:props.sessionId??'draft',sessionId:props.sessionId})}
     function saveSettings(scope, fields, revision){
@@ -368,6 +376,7 @@ window.__ModuleLoader__.load({
     const settingFields=[
       ['enabled','启用断线接力','bool',true,null,null,'检测到可接力的失败时提示，由你决定是否换模型。'],
       ['showComposerButton','输入框常驻显示','bool',true,null,null,'关闭后只隐藏空闲时的入口，真正失败或有待处理的接力时仍会显示。'],
+      ['waitForInstruction','核对后等待指令','bool',true,null,null,'开启：核对后等你发下一条指令。关闭：核对通过后直接继续原任务，不确定的操作仍会停下来。'],
       ['promptSeconds','提示展开时长（秒）','num',30,1,600,'提示到期只会收起，不切换模型。'],
       ['favoriteProviders','常用来源','list',[]],
       ['retryProviders','重试来源','text',''],
@@ -574,7 +583,7 @@ window.__ModuleLoader__.load({
       const [opened,setOpened]=R.useState(false),[retry,setRetry]=R.useState(0)
       const [loaded,setLoaded]=R.useState(null),[preview,setPreview]=R.useState(null)
       const previewRequest=R.useRef(null)
-      const key=promptKeys[profile], body=value(key)
+      const key=promptKeys[profile], body=value(key), waitForInstruction=value('waitForInstruction')!==false
       R.useEffect(()=>{
         if(!opened||loaded?.presets)return
         const ctl=new AbortController()
@@ -591,13 +600,13 @@ window.__ModuleLoader__.load({
         clearPreview()
         const ctl=new AbortController()
         previewRequest.current=ctl
-        setPreview({profile,body,pending:true})
+        setPreview({profile,body,waitForInstruction,pending:true})
         try{
-          const response=await request(null,{action:'settings-template-preview'},{profile,override:body.trim()},AbortSignal.any([ctl.signal,AbortSignal.timeout(4000)]))
-          if(!ctl.signal.aborted)setPreview({profile,body,text:response?.ok&&typeof response.text==='string'?response.text:null})
-        }catch{if(!ctl.signal.aborted)setPreview({profile,body,text:null})}
+          const response=await request(null,{action:'settings-template-preview'},{profile,override:body.trim(),waitForInstruction},AbortSignal.any([ctl.signal,AbortSignal.timeout(4000)]))
+          if(!ctl.signal.aborted)setPreview({profile,body,waitForInstruction,text:response?.ok&&typeof response.text==='string'?response.text:null})
+        }catch{if(!ctl.signal.aborted)setPreview({profile,body,waitForInstruction,text:null})}
       }
-      const visiblePreview=preview?.profile===profile&&preview?.body===body?preview:null
+      const visiblePreview=preview?.profile===profile&&preview?.body===body&&preview?.waitForInstruction===waitForInstruction?preview:null
       const button=(label,click,off=false)=>h('button',{type:'button',className:'relay-settings-action',disabled:off,onClick:click},label)
       const sub=text=>h('div',{className:'relay-settings-sub'},text)
       const pre=(label,text)=>h('pre',{'aria-label':label,className:'relay-prompt-code',tabIndex:0},text)
@@ -608,7 +617,7 @@ window.__ModuleLoader__.load({
       }},
         h('summary',{className:'relay-settings-summary'},'高级：接力提示词'),
         !opened?null:h('div',{className:'relay-settings-row','data-relay-wide':'',role:'group','aria-label':'接力提示词设置'},
-          sub('可改接手指令。工具记录由插件填入，接力首轮的只读限制不变。修改后统一保存。'),
+          sub('可改接手指令。工具记录由插件填入，核对前的只读限制不变。预览按当前「核对后等待指令」设置生成。修改后统一保存。'),
           h('label',{className:'relay-settings-label'},'模板',h('select',{className:'relay-settings-input','aria-label':'查看哪套模板',value:profile,
             onChange:e=>{clearPreview();setProfile(e.target.value);setEdit('')}},
             ...editableProfiles.map(([id,label])=>h('option',{key:id,value:id},label)))),
@@ -617,7 +626,7 @@ window.__ModuleLoader__.load({
             edit===profile?h('textarea',{className:'relay-settings-input relay-prompt-editor','aria-label':'接力指令',value:body,
               maxLength:maxPrompt,disabled,onChange:e=>change(e.target.value),rows:5}):
               body.trim()?pre('当前接力指令',body):profile==='custom'?sub('还没有自定义模板。保存后可在接力卡上选择「自定义」。'):
-                pre('内置接力模板',loaded.presets[profile]),
+                pre('内置接力模板',waitForInstruction?loaded.presets[profile]:loaded.editable[profile]),
             fieldErrors[key]?h('div',{className:'relay-settings-error',role:'alert'},fieldErrors[key]):null,
             edit===profile?sub(String(body.length)+' / '+maxPrompt+' 字符'):null,
             h('div',{className:'relay-settings-bar-buttons'},
@@ -627,13 +636,13 @@ window.__ModuleLoader__.load({
               body&&profile!=='custom'?button('恢复内置模板',()=>{change('');setEdit('')},disabled):null,
               body&&profile==='custom'?button('清除自定义模板',()=>{change('');setEdit('')},disabled):null,
               button('预览发送内容',showPreview,!!fieldErrors[key]||!!visiblePreview?.pending||profile==='custom'&&!body.trim())),
-            body&&profile!=='custom'?h('details',null,h('summary',null,'查看内置原文'),pre('内置原文',loaded.presets[profile])):null,
+            body&&profile!=='custom'?h('details',null,h('summary',null,'查看内置原文'),pre('内置原文',waitForInstruction?loaded.presets[profile]:loaded.editable[profile])):null,
             visiblePreview?h('div',{role:'region','aria-label':'接力预览'},
-              sub('模拟工具记录，用来展示发送格式。不会发送给模型。'),
+              sub('模拟工具记录 · '+(waitForInstruction?'核对后等待指令':'核对后直接继续')+'。不会发送给模型。'),
               visiblePreview.pending?sub('生成预览中…'):visiblePreview.text?pre('模拟接力通知',visiblePreview.text):
                 h('div',{role:'alert'},'预览生成失败，请重试。')):null)))
     }
-    const relayVersion='0.3.12'
+    const relayVersion='0.3.13-rc.1'
     const backendReportSchema='dsh-disconnect-relay/diagnostics-v1'
     const localReportSchema='dsh-disconnect-relay/diagnostics-local-v1'
     function diagnosticAttempt(signal){
@@ -676,6 +685,7 @@ window.__ModuleLoader__.load({
         attempts,
         settings:settings?{
           enabled:bool(settings.enabled),showComposerButton:bool(settings.showComposerButton),
+          waitForInstruction:bool(settings.waitForInstruction),
           promptSeconds:count(settings.promptSeconds,1,600),
           favoriteSourceCount:Array.isArray(settings.favoriteProviders)?Math.min(500,uniqueIds(settings.favoriteProviders).length):null,
           retrySourceCount:typeof settings.retryProviders==='string'?Math.min(500,retryIds(settings.retryProviders).length):null,
@@ -890,7 +900,7 @@ window.__ModuleLoader__.load({
         h('form',{onSubmit:save,noValidate:true,style:{display:'grid',gap:12,minWidth:0},'aria-busy':busy},
           h('section',{className:'relay-settings-card','aria-labelledby':sectionId+'-basic'},
             h('div',{className:'relay-settings-title'},h('h4',{id:sectionId+'-basic'},'基础设置')),
-            ...settingFields.slice(0,3).map(field)),
+            ...settingFields.slice(0,4).map(field)),
           h('section',{className:'relay-settings-card'},
             pick('favoriteProviders','常用来源')),
           h('details',{className:'relay-settings-card'},
@@ -902,10 +912,10 @@ window.__ModuleLoader__.load({
             ids.length?null:h('div',{className:'relay-settings-title relay-settings-sub'},'未选择来源，所有来源都沿用 DSH 默认设置。'),
             h('div',{className:'relay-settings-title'},retryTitle('临时失败时重试',mode(value('customTransient'),value('transientRetries'),value('transientSeconds'))),
               h('p',{className:'relay-settings-sub'},'因网络异常、请求超时或回复中途断开等原因失败时，系统会等待一段时间后自动重试，无需手动重新发送消息。')),
-            ...settingFields.slice(5,8).map(field),
+            ...settingFields.slice(6,9).map(field),
             h('div',{className:'relay-settings-title'},retryTitle('额度用完时重试',mode(Number(value('quotaRetries'))>0,value('quotaRetries'),value('quotaSeconds'))),
               h('p',{className:'relay-settings-sub'},'API 或订阅额度耗尽后，系统会按当前重试设置等待并自动重试。若部分「订阅接入插件」已安排重试，接力卡只显示剩余等待时间，不另行重试。')),
-            ...settingFields.slice(8,10).map(field)),
+            ...settingFields.slice(9,11).map(field)),
           h(PromptEditor,{key:sectionId+'-prompts',value,disabled,fieldErrors,onChange:(key,body)=>update(settingFields.find(x=>x[0]===key),body)}),
           h(SupportDiagnostics,{key:sectionId+'-support',formScope}),
           h('footer',{className:'relay-settings-bar'},

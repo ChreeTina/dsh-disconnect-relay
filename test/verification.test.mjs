@@ -1,0 +1,111 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createVerification,checkpointName,registerCheckpoint} from '../verification.mjs'
+const W='write',C=checkpointName
+function setup(g=createVerification(), id='s', opts={}){
+  const session={id},agent={session,inbox:{nextTurn:[],nextStep:[]},model:{current:()=>({model:'B',provider:'mock'})}}
+  let seq=0, step=0
+  const ctl=new AbortController(),exec=(name,callId)=>({agent,name,callId,rootCallId:callId,signal:ctl.signal})
+  const ev=(type,data,extra={})=>g.event(session,{type,data,seq:++seq,...extra})
+  const binding={waitForInstruction:false,noticeId:'n',actionId:'action',evidence:{needsReview:0,entries:[]},...opts}
+  g.arm(agent,{id:'delivery'},binding)
+  ev('turn/start',{turn:2})
+  function next(){ev('step/start',{step:++step,turn:2})}
+  next()
+  ev('user/message',{id:'delivery',source:{kind:'dsh-disconnect-relay',form:'notice'}})
+  function calls(...list){ev('assistant/message',{turn:2,step,message:{content:list.map(([name,id])=>({type:'tool-call',name,id}))}})}
+  function start(name,id){ev('tool/call',{turn:2,step,name,callId:id});return seq}
+  function end(id,isError=false,extra={}){ev('tool/result',{turn:2,step,message:{toolCallId:id,isError}},extra)}
+  function read(id='r',fail=false){calls(['read',id]);const s=start('read',id);end(id,fail,{sourceEventSeqs:[s]})}
+  function cp(list=[[C,'c']],args={noticeId:'n',readCallId:'r'},e=exec(C,'c')){
+    calls(...list);start(C,'c');return g.complete(args,e)
+  }
+  function grant(){read();next();cp();end('c');next()}
+  return {g,agent,ctl,ev,exec,next,calls,start,end,read,cp,grant,permitted:()=>g.permits(exec(W,'w'))}
+}
+test('receipt needs successful earlier read, independent check and committed success; same step stays closed',()=>{
+ const f=setup();assert.equal(f.permitted(),false);assert.throws(()=>f.cp())
+ f.next();f.read();assert.throws(()=>f.cp());f.next();assert.match(f.cp(),/next model step/);assert.equal(f.permitted(),false)
+ f.end('c');assert.equal(f.permitted(),false);f.next();assert.equal(f.permitted(),true)
+})
+test('failed or unpaired read and failed checkpoint never open the gate',()=>{
+ const f=setup();f.read('r',true);f.next();assert.throws(()=>f.cp())
+ const b=setup();b.start('read','r');b.end('r',false,{sourceEventSeqs:[-1]});b.next();assert.throws(()=>b.cp())
+ const c=setup();c.read();c.next();c.cp();c.end('c',true);c.next();assert.equal(c.permitted(),false)
+})
+test('default/wait mode, wrong notice, wrong agent and sub-calls cannot issue receipt',()=>{
+ const a=setup(undefined,'s',{waitForInstruction:true});a.read();a.next();assert.throws(()=>a.cp())
+ const b=setup();b.read();b.next();assert.throws(()=>b.cp(undefined,{noticeId:'old',readCallId:'r'}));assert.throws(()=>b.cp(undefined,undefined,{...b.exec(C,'c'),parent:{}}))
+ const c=setup(b.g,'different');assert.throws(()=>b.cp(undefined,undefined,c.exec(C,'c')))
+})
+test('parallel checkpoint+write is refused; accepted foreign session cannot inherit verified state',()=>{
+ const a=setup();a.read();a.next();assert.throws(()=>a.cp([[C,'c'],[W,'w']]))
+ const b=setup(a.g,'other');b.grant();assert.equal(b.permitted(),true);assert.equal(a.permitted(),false)
+})
+test('uncertain mutations, unknown evidence and truncated unresolved list require user',()=>{
+ for(const evidence of [undefined,{needsReview:1,entries:[]},{needsReview:1,entries:[{name:'edit',outcome:'failed-unverified'}]}]){
+  const f=setup(undefined,'s',{evidence});f.read();f.next();assert.throws(()=>f.cp())
+ }
+ const f=setup(undefined,'s',{evidence:{needsReview:1,entries:[{name:'read',outcome:'unknown'}]}});f.grant();assert.equal(f.permitted(),true)
+})
+test('Stop, model change, a newer turn or human message revoke; no reload restoration of grants',()=>{
+ for(const [type,data] of [['turn/end',{turn:2,reason:{kind:'aborted'}}],['turn/start',{turn:3}],['model/selection',{}],['user/message',{id:'new',source:{kind:'user'}}]]){
+  const f=setup();f.grant();f.ev(type,data);assert.equal(f.permitted(),false)
+ }
+ const f=setup();f.grant();assert.equal(createVerification().permits(f.exec(W,'w')),false)
+})
+test('queued user, aborted invocation, newer route and disposed session are never privileged',()=>{
+ const f=setup();f.grant();f.agent.inbox.nextTurn.push({id:'real-user'});assert.equal(f.permitted(),false)
+ const b=setup();b.grant();b.ctl.abort();assert.equal(b.permitted(),false)
+ const c=setup();c.grant();c.agent.model.current=()=>({provider:'third',model:'else'});assert.equal(c.permitted(),false)
+ const d=setup();d.grant();d.g.expire(d.agent.session);assert.equal(d.permitted(),false)
+})
+test('failed or unsettled mutation after approval cannot be repeated using old receipt',()=>{
+ const a=setup();a.grant();a.start(W,'w');a.end('w',true);assert.equal(a.permitted(),false)
+ const b=setup();b.grant();b.start(W,'w');b.next();assert.equal(b.permitted(),false)
+})
+
+test('only the exact included checkpoint definition is admitted, not unrelated same-name tools',()=>{
+ let registry
+ const ctx={effect:fn=>fn(),tools:{include:r=>{registry=r;return ()=>{}}}}
+ const gate=createVerification(),exact=registerCheckpoint(ctx,gate)
+ const own=registry.get(checkpointName);assert.ok(own)
+ assert.equal(exact({definition:own}),true);assert.equal(exact({definition:{name:checkpointName}}),false)
+ assert.equal(exact({definition:own,parent:{}}),false)
+ const conflict=registerCheckpoint({effect:fn=>fn(),tools:{include(){throw Error('duplicate')}}},gate)
+ assert.equal(conflict({definition:own}),false)
+})
+
+test('legacy conditional registration scopes to the exact pending Agent and exact admitted definition',()=>{
+ const good={},other={},signal=new AbortController().signal
+ let definition,when
+ const gate={visible:a=>a===good}
+ let resolved
+ const tools={
+  register(t,opts){definition=t;when=opts.when;return ()=>{}},
+  resolve(){},executable(){return resolved},
+ }
+ const allow=registerCheckpoint({effect:f=>f(),tools},gate)
+ assert.ok(definition)
+ assert.equal(when({agent:good,signal}),true)
+ assert.equal(when({agent:other,signal}),false)
+ assert.equal(when({agent:good,signal:AbortSignal.abort()}),false)
+ assert.equal(allow({agent:good}),false)
+ const set={view:a=>new Map([[checkpointName,a===good?definition:undefined]])}
+ resolved=definition
+ assert.equal(allow({agent:good,toolSet:set}),true)
+ assert.equal(allow({agent:other,toolSet:set}),false)
+ assert.equal(allow({agent:good,toolSet:set,parent:{}}),false)
+ resolved={name:checkpointName}
+ assert.equal(allow({agent:good,toolSet:set}),false)
+ resolved=definition
+ assert.equal(allow({agent:good,toolSet:{view:()=>new Map([[checkpointName,{name:checkpointName}]])}}),false)
+ assert.equal(allow({agent:good,toolSet:{view:()=>{throw Error('disposed')}}}),false)
+})
+test('legacy registration not exposed without official conditional execution API',()=>{
+ let calls=0
+ const unsupported=registerCheckpoint({tools:{register(){calls++}},effect:f=>f()},{visible:()=>true})
+ assert.equal(calls,0);assert.equal(unsupported({agent:{}}),false)
+ const conflict=registerCheckpoint({tools:{register(){throw Error('conflict')},resolve(){},executable(){}},effect:f=>f()},{visible:()=>true})
+ assert.equal(conflict({agent:{},toolSet:{}}),false)
+})

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { selectTemplate, templateText, configuredTemplate, templateStop } from './templates.mjs'
+import { selectTemplate, templateText, configuredTemplate, templateStop, autoTemplateStop } from './templates.mjs'
 
 // Inspect the current scope only. Never activate a conditional tool or call it.
 export function hasQuotaTool(tools,agent) {
@@ -113,24 +113,24 @@ export function describeTools(events, turn) {
   return toolEvidence(events,turn).entries.map(({id,name,outcome})=>({id,name,status:outcomes[outcome]}))
 }
 
-export function handoffText(id, events, turn, profile='generic', override='') {
-  return handoffFromEvidence(id,toolEvidence(events,turn),profile,override)
+export function handoffText(id, events, turn, profile='generic', override='', waitForInstruction=true) {
+  return handoffFromEvidence(id,toolEvidence(events,turn),profile,override,waitForInstruction)
 }
 
-function handoffFromEvidence(id,evidence,profile,override) {
+function handoffFromEvidence(id,evidence,profile,override,waitForInstruction=true) {
   return [
     '[DSH Relay ' + id + '] The user confirmed resuming this interrupted task on the selected route.',
-    templateText(profile,override,false),
+    templateText(profile,override,false,waitForInstruction),
     'Tool evidence from the interrupted turn: '+evidence.needsReview+' need verification, '+
       evidence.completed+' recorded successful, '+evidence.notDispatched+' not dispatched.',
     ...evidence.entries.map(x => '- ' + outcomes[x.outcome] + ': ' + x.name + ' (' + x.id + ')'),
     ...(evidence.total>evidence.entries.length?['Showing '+evidence.entries.length+' of '+evidence.total+' actions. The omitted actions are not clearance to replay.']:[]),
-    templateStop,
+    waitForInstruction?templateStop:autoTemplateStop,
   ].join('\n')
 }
 
 // Preview uses the production renderer with invented records and no live session.
-export function templatePreview(profile,override) {
+export function templatePreview(profile,override,waitForInstruction=true) {
   return handoffFromEvidence('preview', {
     needsReview:1,completed:1,notDispatched:1,total:3,
     entries:[
@@ -138,7 +138,7 @@ export function templatePreview(profile,override) {
       {id:'example-test',name:'exec',outcome:'unknown'},
       {id:'example-write',name:'write',outcome:'not-dispatched'},
     ],
-  },profile,override)
+  },profile,override,waitForInstruction)
 }
 
 export function allowRetryOverride(provider, settings) {
@@ -169,10 +169,25 @@ const result = (ok, reason) => ({ok,reason})
 /** Per-session controller. Explicit trusted host actions are the only write paths. */
 export function makeRelay(host, config, now=Date.now) {
   let phase='idle', offer, seen, latestTurn, lastEnd, takeoverTurn, packet, noteMessage
-  let closeReason
+  let closeReason,packetOverride=''
   const retain = actionable => {
     phase='retained';offer=undefined
     if(packet)packet={...packet,actionId:actionable?randomUUID():null}
+  }
+  // Auto-mode tool effects may have been committed since the original handoff.
+  // Never discard that evidence when a replacement route fails.
+  function mergeEvidence(previous,current) {
+    const entries=[...current.entries,...previous.entries]
+    entries.sort((a,b)=>Number(uncertain.has(b.outcome))-Number(uncertain.has(a.outcome)))
+    return {
+      needsReview:previous.needsReview+current.needsReview,
+      unknown:previous.unknown+current.unknown,
+      failedUnverified:previous.failedUnverified+current.failedUnverified,
+      notDispatched:previous.notDispatched+current.notDispatched,
+      completed:previous.completed+current.completed,
+      total:previous.total+current.total,
+      entries:entries.slice(0,30),
+    }
   }
   function publish(kind, turn, code, fields={}) {
     const old=offer?.turn===turn ? offer : null
@@ -214,7 +229,13 @@ export function makeRelay(host, config, now=Date.now) {
       closeReason=errorCode(d.reason)
       offer=undefined
       if(phase==='complete'){noteMessage=undefined;packet=undefined}
-      else retain(true)
+      else {
+        if(packet?.waitForInstruction===false && phase==='retained'){
+          const evidence=mergeEvidence(packet.evidence,toolEvidence(host.events(),d.turn))
+          packet={...packet,evidence,text:handoffFromEvidence(packet.id,evidence,packet.profile,packetOverride,packet.waitForInstruction)}
+        }
+        retain(true)
+      }
       return
     }
     const stopped=seen?.turn===d.turn ? seen : {code:errorCode(d.reason)}
@@ -235,7 +256,7 @@ export function makeRelay(host, config, now=Date.now) {
     if(offer?.id!==id || phase!=='offered') return false
     offer.dismissed=true;return true
   }
-  async function confirm(id,target,{retrySame=false,template='auto'}={}) {
+  async function confirm(id,target,{retrySame=false,template='auto',waitForInstruction:requestedWait}={}) {
     if(!config().enabled || phase!=='offered' || offer?.id!==id) return result(false,'stale')
     const current=host.route()
     if(!target || (!retrySame && same(current,target)) || (retrySame && !same(current,target))) return result(false,'invalid-route')
@@ -245,6 +266,7 @@ export function makeRelay(host, config, now=Date.now) {
     const profile=selectTemplate(target,template)
     const override=retrySame?'':configuredTemplate(profile,config())
     if(profile==='custom'&&!override)return result(false,'invalid-template')
+    const waitForInstruction=retrySame || (typeof requestedWait==='boolean'?requestedWait:config().waitForInstruction!==false)
     const selected=offer, before=latestTurn, beforeEnd=lastEnd
     takeoverTurn=selected.turn
     phase='taking'
@@ -255,7 +277,8 @@ export function makeRelay(host, config, now=Date.now) {
     const settlePacket=()=>{
       const events=host.events()
       const evidence=toolEvidence(events,selected.turn)
-      packet={id:key,target,evidence,profile,text:handoffFromEvidence(key,evidence,profile,override)}
+      packetOverride=override
+      packet={id:key,target,evidence,profile,waitForInstruction,text:handoffFromEvidence(key,evidence,profile,override,waitForInstruction)}
     }
     try {
       settlePacket()
@@ -269,7 +292,7 @@ export function makeRelay(host, config, now=Date.now) {
       settlePacket()
       if(!retrySame) host.select(target)
       offer=undefined
-      noteMessage=host.message(packet.text)
+      noteMessage=host.message(packet.text,{waitForInstruction,noticeId:key,actionId:id,evidence:packet.evidence})
       phase='queued'
       starting=true
       host.start(noteMessage)
@@ -284,7 +307,7 @@ export function makeRelay(host, config, now=Date.now) {
       return result(false,'host-rejected')
     }
   }
-  async function resumeRetained(id,target,{template='auto'}={}) {
+  async function resumeRetained(id,target,{template='auto',waitForInstruction:requestedWait}={}) {
     if(!config().enabled || phase!=='retained' || !packet?.actionId || packet.actionId!==id || !target) return result(false,'stale')
     const p=host.pending()
     if(p.length>1 || (p.length===1 && p[0].id!==noteMessage?.id)) return result(false,'queued-human')
@@ -293,20 +316,22 @@ export function makeRelay(host, config, now=Date.now) {
     const profile=selectTemplate(target,template)
     const override=configuredTemplate(profile,config())
     if(profile==='custom'&&!override)return result(false,'invalid-template')
+    const waitForInstruction=typeof requestedWait==='boolean'?requestedWait:config().waitForInstruction!==false
     const prior=noteMessage, previous=packet, before=latestTurn, beforeEnd=lastEnd
     phase='taking'
     packet={...packet,actionId:null}
     let starting=false, canRetry=true
     try {
-      const text=handoffFromEvidence(previous.id,previous.evidence,profile,override)
-      const created=host.message(text)
+      const text=handoffFromEvidence(previous.id,previous.evidence,profile,override,waitForInstruction)
+      const created=host.message(text,{waitForInstruction,noticeId:previous.id,actionId:id,evidence:previous.evidence})
       if(p.length===1){
         canRetry=false
         if(!host.take(prior.id)) {retain(false);return result(false,'stale')}
         canRetry=true
       }
       host.select(target)
-      packet={...previous,target,profile,text,actionId:null}
+      packetOverride=override
+      packet={...previous,target,profile,text,waitForInstruction,actionId:null}
       noteMessage=created
       phase='queued'
       starting=true

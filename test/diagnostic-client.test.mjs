@@ -64,7 +64,7 @@ test('non-retryable response is classified and a local report allowlists saved s
   const result=await api.loadDiagnostic(new AbortController().signal)
   const partial=plain(api.localDiagnostic(result.attempts,{
     favoriteProviders:['PRIVATE_SOURCE','PRIVATE_SOURCE',null],retryProviders:'PRIVATE_SOURCE，another',
-    templateCustom:'PRIVATE_TEXT',promptSeconds:29,quotaSeconds:999999,path:'PRIVATE_PATH',
+    templateCustom:'PRIVATE_TEXT',waitForInstruction:false,promptSeconds:29,quotaSeconds:999999,path:'PRIVATE_PATH',
   }))
   assert.equal(partial.relay,packageVersion)
   assert.equal(partial.complete,false)
@@ -72,6 +72,7 @@ test('non-retryable response is classified and a local report allowlists saved s
   assert.equal(partial.settings.favoriteSourceCount,1)
   assert.equal(partial.settings.retrySourceCount,2)
   assert.equal(partial.settings.hasCustomTemplate,true)
+  assert.equal(partial.settings.waitForInstruction,false)
   assert.equal(partial.settings.quotaSeconds,null)
   assert.equal(partial.settings.promptSeconds,29)
   assert.ok(partial.unavailable.includes('recentEvents'))

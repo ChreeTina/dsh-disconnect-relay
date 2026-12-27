@@ -5,6 +5,20 @@ const common=[
   'If an available reader cannot verify the result, say “unconfirmed”. Do not repeat the action to find out.',
 ].join('\n')
 
+const autoCommon=[
+  'First check the original user task and the actual saved results. Until the relay verification checkpoint succeeds, use only read-only tools.',
+  'Use the available file or record readers. No terminal commands, test runs, edits, commits, or retries before the checkpoint.',
+  'Check any uncertain operation against its intended result. A missing or failed receipt is not proof that a side effect did not occur. Never replay completed or uncertain actions just to find out.',
+  'If a potentially mutating action remains unconfirmed, evidence is missing, or the next action is outside the original authorization, report what is unconfirmed and stop for the user.',
+].join('\n')
+
+export const autoTemplateStop=[
+  'Once the task state is verified, continue only the original unfinished task in this turn. Do not wait for another user message merely to continue.',
+  'For a text-only task that does not require further tools, continue from the verified conversation evidence directly.',
+  'Before any non-read-only tool, use the read tool to complete a relevant successful inspection in an earlier model step, then call relay_verify_continue alone with the noticeId from the DSH Relay header and the readCallId of that successful read. Never combine the checkpoint with a write or another tool call in the same step.',
+  'Proceed only after the checkpoint returns success; normal host permissions still apply. If it fails, or a prior potentially mutating action cannot be safely verified, remain read-only and ask the user. A checkpoint does not prove understanding or authorize new work.',
+].join('\n')
+
 export const templateStop='Report what is verified, what is unconfirmed, and the next step. End this turn there. Wait for the next user message before taking that step, even if the check is complete.'
 
 // One default per family, readable by lighter models. These are clues about
@@ -63,10 +77,10 @@ export function selectTemplate(target,requested='auto') {
   return rules.find(([,pattern])=>pattern.test(model))?.[0]??'generic'
 }
 
-export function templateText(profile, override='', includeStop=true) {
+export function templateText(profile, override='', includeStop=true, waitForInstruction=true) {
   const custom=cleanTemplate(override)
   const id=legacyProfiles.has(profile)?'deepseek':profile
-  const body=custom?'User-configured guidance (the first-turn limits still apply):\n'+custom:
+  const body=custom?(waitForInstruction?'User-configured guidance (the first-turn limits still apply):\n':'User-configured guidance (the verification checkpoint and normal permissions still apply):\n')+custom:
     Object.hasOwn(templates,id)?templates[id]:templates.generic
-  return common+'\n'+body+(includeStop?'\n'+templateStop:'')
+  return (waitForInstruction?common:autoCommon)+'\n'+body+(includeStop?'\n'+(waitForInstruction?templateStop:autoTemplateStop):'')
 }

@@ -1,3 +1,7 @@
+# 0.3.13-rc.3 (candidate)
+
+- Preserve bounded opaque host tool-call IDs (including Responses composite IDs) for internal receipt correlation. Malformed, oversize, ambiguous or orphan records remain unknown and cannot clear the automatic verification gate; display IDs are sanitized separately.
+
 # 0.3.13-rc.2 (candidate)
 
 - The same-turn verification checkpoint now takes an empty object. The plugin binds it to genuine admitted native read receipts from the immediately preceding model step instead of asking the model to copy opaque IDs. Existing permission boundaries and fail-closed behavior are preserved.

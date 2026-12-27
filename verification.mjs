@@ -1,3 +1,4 @@
+import { validToolCallId } from './relay-core.mjs'
 // Only advances the plugin's own read-only gate. Never runs another tool or
 // writes a message. All grants are intentionally volatile across plugin reload.
 export const checkpointName='relay_verify_continue'
@@ -5,6 +6,7 @@ const readers=new Set(['read','glob','grep','skill'])
 const ordinary=m=>!m?.source || ['user','human','composer'].includes(m.source.kind)
 const appended=e=>e.surfaceOp===undefined || e.surfaceOp==='append'
 const idOK=x=>typeof x==='string' && /^[\w.:-]{1,100}$/.test(x)
+const readKey=(step,id)=>JSON.stringify([step,id])
 const rootExec=exec=>!!exec && !exec.parent && (!exec.rootCallId || exec.rootCallId===exec.callId)
 const emptyArgs=a=>!!a && typeof a==='object' && !Array.isArray(a) && Object.keys(a).length===0
 const matchesResult=(data,event,receipt,key)=>data.message?.toolCallId===key &&
@@ -22,7 +24,7 @@ const error='Relay verification is not complete. Do not repeat an uncertain acti
 const safeEvidence=e=>{
   if(!e || !Array.isArray(e.entries) || !Number.isSafeInteger(e.needsReview))return false
   const unresolved=e.entries.filter(x=>x.outcome==='unknown'||x.outcome==='failed-unverified')
-  return e.needsReview===unresolved.length && unresolved.every(x=>readers.has(x.name))
+  return e.needsReview===unresolved.length && unresolved.every(x=>!x.unmatchable&&readers.has(x.name))
 }
 export function createVerification(){
   const gates=new Map()
@@ -52,23 +54,37 @@ export function createVerification(){
     if(e.type==='step/start' && d.turn===g.turn){
       if(!Number.isSafeInteger(d.step) || (g.step!==undefined && d.step<=g.step))return expire(s)
       if(g.effects?.size)return expire(s)
-      g.effects=new Set();g.previousStep=g.step;g.step=d.step;g.sole=undefined;g.declared=new Map();g.now=undefined;return
+      g.effects=new Map();g.effectSeen=new Set();g.previousStep=g.step;g.step=d.step;g.sole=undefined;g.declared=new Map();g.now=undefined;return
     }
     if(d.turn!==g.turn || d.step!==g.step || !appended(e))return
     if(e.type==='assistant/message'){
       const calls=d.message?.content?.filter(x=>x?.type==='tool-call')??[]
       g.sole=calls.length===1?calls[0]:undefined
-      for(const c of calls)if(idOK(c.id))g.declared.set(c.id,c.name)
+      for(const c of calls){
+        if(!validToolCallId(c.id)||g.declared.has(c.id))return expire(s)
+        g.declared.set(c.id,c.name)
+      }
     }else if(e.type==='tool/call'){
+      if(!validToolCallId(d.callId))return expire(s)
       g.now={name:d.name,callId:d.callId,seq:e.seq}
-      if(g.stage==='verified' && !readers.has(d.name))g.effects.add(d.callId)
-      if(d.name==='read' && idOK(d.callId)){
-        if(g.reads.size>=128 || g.reads.has(d.callId))return expire(s)
-        g.reads.set(d.callId,{step:g.step,seq:e.seq,admitted:false,declared:g.declared?.get(d.callId)==='read',success:false})
+      if(g.stage==='verified' && !readers.has(d.name)){
+        if(g.effects.has(d.callId)||g.effectSeen.has(d.callId))return expire(s)
+        g.effects.set(d.callId,{seq:e.seq})
+      }
+      if(d.name==='read'){
+        const key=readKey(g.step,d.callId)
+        if(g.reads.size>=128 || g.reads.has(key))return expire(s)
+        g.reads.set(key,{step:g.step,seq:e.seq,admitted:false,declared:g.declared?.get(d.callId)==='read',success:false})
       }
     }else if(e.type==='tool/result'){
-      const key=d.message?.toolCallId,r=g.reads.get(key)
-      if(g.effects?.delete(key) && (d.message.isError!==false || d.error))return expire(s)
+      const key=d.message?.toolCallId
+      if(!validToolCallId(key))return expire(s)
+      const r=g.reads.get(readKey(g.step,key)),effect=g.effects?.get(key)
+      if(g.effectSeen?.has(key))return expire(s)
+      if(effect){
+        g.effects.delete(key);g.effectSeen.add(key)
+        if(!matchesResult(d,e,effect,key))return expire(s)
+      }
 
       if(r && r.step===g.step){
         if(r.seen)return expire(s)
@@ -94,14 +110,14 @@ export function createVerification(){
   // Admission is captured from an actual native, model-direct dispatched read,
   // not from client arguments or tool-name text inside the conversation.
   function noteRead(exec){
-    const g=live(exec),r=g?.reads.get(exec?.callId)
+    const g=live(exec),r=validToolCallId(exec?.callId)?g?.reads.get(readKey(g.step,exec.callId)):undefined
     if(g?.stage==='checking' && rootExec(exec) && exec.name==='read' &&
       r?.step===g.step && r.declared && Number.isSafeInteger(r.seq))r.admitted=true
   }
   const previousReads=g=>Array.from(g?.reads.values()??[]).filter(r=>r.step===g?.previousStep)
   function complete(args,exec){
     const g=live(exec),receipts=previousReads(g)
-    if(!g || g.stage!=='checking' || !rootExec(exec) ||
+    if(!g || g.stage!=='checking' || !rootExec(exec) || !validToolCallId(exec.callId) ||
       g.now?.name!==checkpointName || g.now.callId!==exec.callId ||
       g.sole?.name!==checkpointName || g.sole?.id!==exec.callId || g.declared?.size!==1 ||
       !emptyArgs(args) || !Number.isSafeInteger(g.previousStep) || g.previousStep!==g.step-1 || !receipts.length || !receipts.every(r=>r.success) || g.pending || !Number.isSafeInteger(g.now.seq))throw new Error(error)

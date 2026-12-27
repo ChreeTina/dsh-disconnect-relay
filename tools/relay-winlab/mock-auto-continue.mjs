@@ -15,7 +15,7 @@ const server=http.createServer(async(req,res)=>{
   let raw='';for await(const c of req)raw+=c
   const body=JSON.parse(raw), side=req.url.startsWith('/old')?'old':'new'
   const msgs=body.messages||[], serialized=JSON.stringify(msgs)
-  const mode=serialized.match(/R008_(WAIT|AUTO|STOP|WRONG|SAVED|TEXT|UNCERTAIN)/)?.[1]?.toLowerCase()||'unknown'
+  const mode=serialized.match(/R008_(WAIT|AUTO|STOP|WRONG|SAVED|TEXT|UNCERTAIN|LONG)/)?.[1]?.toLowerCase()||'unknown'
   const key=side+mode
   const n=(counts.get(key)||0)+1;counts.set(key,n)
   const toolNames=(body.tools||[]).map(x=>x.function?.name)
@@ -30,6 +30,7 @@ const server=http.createServer(async(req,res)=>{
   const done=()=>res.end('data: [DONE]\n\n')
   const answer=text=>{event(chunk({role:'assistant',content:text}));event(chunk({},'stop'));done()}
   const tools=(...calls)=>{
+    calls=calls.map(([name,id,args])=>[name, ['auto','uncertain'].includes(mode) ? id+'|fc_item_'+id : mode==='long' && name==='read' ? 'call_'+ 'a'.repeat(1024)+'|fc_item_long' : id,args])
     event(chunk({role:'assistant',tool_calls:calls.map(([name,id,args],index)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}}))}))
     event(chunk({},'tool_calls'));done()
   }
@@ -42,6 +43,12 @@ const server=http.createServer(async(req,res)=>{
     // seed.txt is a regular file. This deliberately harmless write to a child
     // path cannot succeed and should produce an actual failed tool receipt.
     return tools(['write','call_old_uncertain',{file_path:local('seed.txt/not-a-file.txt'),content:'safe local test'}])
+  }
+  if(mode==='long'){
+    if(n===1)return read()
+    if(n===2)return check()
+    if(n===3)return write()
+    return answer('R008_LONG_DONE')
   }
   if(mode==='text')return answer('R008_TEXT_DONE')
   if(mode==='uncertain'){

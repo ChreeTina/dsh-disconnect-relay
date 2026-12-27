@@ -1,6 +1,6 @@
 {
   "name": "dsh-disconnect-relay",
-  "version": "0.3.13-rc.2",
+  "version": "0.3.13-rc.3",
   "description": "Keep DSH on the current model unless you confirm a handoff.",
   "type": "module",
   "main": "./index.mjs",

@@ -19,7 +19,7 @@ function setup(g=createVerification(), id='s', opts={}){
   function end(id,isError=false,extra={},data={}){ev('tool/result',{turn:2,step,message:{toolCallId:id,isError,source:{kind:'tool',callId:id}},meta:{path:'/fixture',offset:1,totalLines:1,lines:[{number:1,text:'seed'}]},...data},{sourceEventSeqs:[callSeq.get(id)],...extra})}
   function read(id='r',fail=false){calls(['read',id]);const s=start('read',id);end(id,fail,{sourceEventSeqs:[s]})}
   function cp(list=[[C,'c']],args={},e=exec(C,'c')){
-    calls(...list);start(C,'c');return g.complete(args,e)
+    calls(...list);start(C,e.callId);return g.complete(args,e)
   }
   function grant(){read();next();cp();end('c');next()}
   return {g,agent,ctl,ev,exec,next,calls,start,end,read,cp,grant,permitted:()=>g.permits(exec(W,'w'))}
@@ -133,4 +133,33 @@ test('unadmitted or nested read and forged native receipt cannot release gate',(
 test('checkpoint committed receipt must match actual call sequence, and repeated checkpoint stays closed',()=>{
  const f=setup();f.read();f.next();f.cp();f.end('c',false,{sourceEventSeqs:[-1]});f.next();assert.equal(f.permitted(),false)
  const b=setup();b.grant();assert.throws(()=>b.cp());assert.equal(b.g.visible(b.agent),false)
+})
+
+test('composite and bounded long native read IDs plus opaque checkpoint IDs are bound by exact raw call sequence',()=>{
+ const f=setup();const id='call_native|fc_1';f.read(id);f.next();const cp='call_checkpoint|fc_2'
+ f.cp([[C,cp]],{},f.exec(C,cp));f.end(cp);f.next();assert.equal(f.permitted(),true)
+ const b=setup();b.read('call_'+ 'x'.repeat(220)+'|fc_'+ 'y'.repeat(100));b.next();b.cp();b.end('c');b.next();assert.equal(b.permitted(),true)
+})
+
+test('opaque ID reuse across steps is allowed only with new genuine receipt; malformed, repeated and ambiguous events remain fail closed',()=>{
+ const id='call|fc'
+ const good=setup();good.read(id);good.next();good.read(id);good.next();good.cp();good.end('c');good.next();assert.equal(good.permitted(),true)
+ for(const bad of ['x'.repeat(1025),'',' ','call|bad\u0000id']){
+  const f=setup();f.read(bad);f.next();assert.throws(()=>f.cp());assert.equal(f.permitted(),false)
+ }
+ const d=setup();d.read(id);d.start('read',id);d.next();assert.throws(()=>d.cp())
+ const e=setup();e.read(id);e.end(id);e.next();assert.throws(()=>e.cp())
+ const f=setup();f.calls(['read',id],['read',id]);f.start('read',id);f.end(id);f.next();assert.throws(()=>f.cp())
+})
+test('mixed composite success and failed read cannot release; unmatchable prior evidence prevents even read-only name eligibility',()=>{
+ const a=setup();a.calls(['read','call|one'],['read','call|two']);a.start('read','call|one');a.end('call|one');a.start('read','call|two');a.end('call|two',true);a.next();assert.throws(()=>a.cp())
+ const b=setup(undefined,'s',{evidence:{needsReview:1,entries:[{name:'read',outcome:'unknown',unmatchable:true}]}});b.read('call|fc');b.next();assert.throws(()=>b.cp())
+ const c=setup(undefined,'s',{evidence:{needsReview:1,entries:[{name:'write',outcome:'unknown'}]}});c.read('call|fc');c.next();assert.throws(()=>c.cp())
+})
+test('post-checkpoint opaque mutation mismatched or repeated result cannot authorize later steps',()=>{
+ for(const mismatch of [true,false]){
+  const f=setup();f.grant();f.start(W,'write|fc');f.end('write|fc',false,mismatch?{sourceEventSeqs:[-1]}:{})
+  if(!mismatch)f.end('write|fc')
+  f.next();assert.equal(f.permitted(),false)
+ }
 })

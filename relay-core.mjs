@@ -62,40 +62,69 @@ const outcomes = {
   'failed-unverified':'failed; effects unverified',
   unknown:'unknown; verify first',
 }
-const callKey = (d,id) => JSON.stringify([d.turn ?? null,d.step ?? null,id])
+// Opaque host IDs are correlation data, not presentation strings. In
+// particular pi-ai OpenAI Responses uses call_id|item_id. Keep the exact ID
+// in the private map; never normalize/truncate it or copy opaque text into
+// the relay notice. Malformed/unbounded IDs are unmatchable, not absent.
+export const validToolCallId=id=>typeof id==='string' && id.length>=1 &&
+  id.length<=1024 && !/[\s\x00-\x1f\x7f-\x9f]/.test(id)
+const callKey = (d,id) => JSON.stringify([d.turn,d.step,id])
+const scoped=d=>Number.isSafeInteger(d.turn)&&Number.isSafeInteger(d.step)
+const displayId=(id,n)=>safeName(id)&&!/^sk-/i.test(id)?id:'opaque-call-'+n
 function collectTools(events, turn) {
-  const calls = new Map()
+  const calls = new Map(), unmatched=[]
+  let ordinal=0
+  const cleanName=n=>safeName(n)?n:'tool'
+  const make=(id,name,started=false)=>({id:displayId(id,++ordinal),name:cleanName(name),started})
+  const unknown=(id,name)=>unmatched.push({...make(id,name),unmatchable:true,ambiguous:true})
+  const ambiguous=(entry,name)=>{
+    entry.ambiguous=true;entry.unmatchable=true
+    if(name&&entry.name!==cleanName(name))entry.name='tool'
+  }
   for (const e of events) {
     const d=e.data
-    if (!d || (turn !== undefined && d.turn !== turn)) continue
+    if(!d || !['assistant/message','tool/call','tool/result'].includes(e.type))continue
+    if(turn!==undefined && Number.isSafeInteger(d.turn) && d.turn!==turn)continue
+    // A surface rewrite changes the displayed payload, not the execution.
+    if(e.surfaceOp!==undefined && e.surfaceOp!=='append')continue
     if (e.type==='assistant/message') {
       for (const block of d.message?.content ?? []) {
-        if (block.type!=='tool-call' || !safeName(block.id)) continue
-        const key=callKey(d,block.id)
-        if(!calls.has(key)) calls.set(key,{id:block.id,name:safeName(block.name)?block.name:'tool',started:false})
+        if(block.type!=='tool-call')continue
+        if(!scoped(d)||!validToolCallId(block.id)){unknown(block.id,block.name);continue}
+        const key=callKey(d,block.id),entry=calls.get(key)
+        if(entry)ambiguous(entry,block.name)
+        else calls.set(key,make(block.id,block.name))
       }
     }
-    if (e.type==='tool/call' && safeName(d.callId)) {
-      const key=callKey(d,d.callId)
-      const entry=calls.get(key)
-      if (entry?.started) entry.ambiguous=true
-      else calls.set(key,{id:d.callId,name:safeName(d.name)?d.name:'tool',started:true})
+    if (e.type==='tool/call') {
+      if(!scoped(d)||!validToolCallId(d.callId)){unknown(d.callId,d.name);continue}
+      const key=callKey(d,d.callId),entry=calls.get(key)
+      if(entry?.started){ambiguous(entry,d.name);continue}
+      if(entry){
+        if(entry.name!==cleanName(d.name))ambiguous(entry,d.name)
+        entry.started=true;entry.callSeq=e.seq
+      }else calls.set(key,{...make(d.callId,d.name,true),callSeq:e.seq})
     }
-    if (e.type==='tool/result' && safeName(d.message?.toolCallId)) {
-      // A surface rewrite changes the displayed payload, not the execution.
-      if (e.surfaceOp !== undefined && e.surfaceOp !== 'append') continue
-      const entry=calls.get(callKey(d,d.message.toolCallId))
-      if(!entry)continue
+    if (e.type==='tool/result') {
+      const id=d.message?.toolCallId
+      if(!scoped(d)||!validToolCallId(id)){unknown(id,'tool');continue}
+      const key=callKey(d,id),entry=calls.get(key)
+      if(!entry){unknown(id,'tool');continue}
+      if(entry.outcome){ambiguous(entry);continue}
+      if((d.message?.source && (d.message.source.kind!=='tool'||d.message.source.callId!==id)) ||
+          (e.sourceEventSeqs!==undefined && (!Array.isArray(e.sourceEventSeqs) ||
+            e.sourceEventSeqs.length!==1 || !Number.isSafeInteger(entry.callSeq) || e.sourceEventSeqs[0]!==entry.callSeq))){
+        ambiguous(entry);continue
+      }
       const code=d.error?.code
-      if(entry.outcome){entry.ambiguous=true;continue}
       entry.outcome=noDispatch.has(code)?'not-dispatched':
         indeterminate.has(code)?'unknown':
-        d.message.isError===true?'failed-unverified':
-        entry.started&&d.message.isError===false?'completed':'unknown'
+        d.message?.isError===true?'failed-unverified':
+        entry.started&&d.message?.isError===false?'completed':'unknown'
     }
   }
-  return [...calls.values()].reverse().map(x=>({id:x.id,name:x.name,
-    outcome:x.ambiguous||!x.outcome?'unknown':x.outcome}))
+  return [...calls.values(),...unmatched].reverse().map(x=>({id:x.id,name:x.name,
+    outcome:x.ambiguous||!x.outcome?'unknown':x.outcome,...x.unmatchable?{unmatchable:true}:{}}))
 }
 
 export function toolEvidence(events, turn) {

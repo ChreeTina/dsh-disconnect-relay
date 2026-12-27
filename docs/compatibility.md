@@ -45,3 +45,5 @@ Model handoff worked alongside plugins for context management, chat import, the 
 Configure retries for each provider in only one plugin to avoid conflicting policies.
 
 Candidate rc.2 checkpoint uses no model-supplied IDs. It requires a successful native read receipt in the immediately preceding step and a matching committed checkpoint receipt. Without these records, direct continuation remains read-only. Real model semantic correctness is not guaranteed.
+
+Candidate rc.3 retains exact bounded host call IDs for receipt matching, including OpenAI Responses composite IDs; abnormal, ambiguous or unmatchable records remain unknown and cannot clear automatic verification. Notice display uses sanitized aliases for opaque IDs.

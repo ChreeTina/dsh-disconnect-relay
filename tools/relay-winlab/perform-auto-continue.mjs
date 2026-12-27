@@ -169,7 +169,7 @@ async function nativeJournal(mode) {
     const header=rows.find(e=>e.type==='session')
     if(!header||typeof header.cwd!=='string'||resolve(header.cwd).toLowerCase()!==dir.toLowerCase())throw Object.assign(new Error('Generated fixture session cwd differs from verified workspace'),{fixtureCwdMismatch:true})
     return rows.filter(e=>['turn/start','turn/end','tool/call','tool/result','model/selection'].includes(e.type)||(e.type==='user/message'&&['user','dsh-disconnect-relay'].includes(e.data?.source?.kind)))
-      .map(e=>({type:e.type,seq:e.seq,turn:e.data?.turn,step:e.data?.step,source:e.data?.source?.kind,tool:e.data?.name,callId:e.data?.callId??e.data?.message?.toolCallId,isError:e.data?.message?.isError,reason:e.data?.reason?.kind,code:e.data?.error?.code}))
+      .map(e=>({type:e.type,seq:e.seq,turn:e.data?.turn,step:e.data?.step,source:e.data?.source?.kind,tool:e.data?.name,callId:e.data?.callId??e.data?.message?.toolCallId,sourceEventSeqs:e.sourceEventSeqs,isError:e.data?.message?.isError,reason:e.data?.reason?.kind,code:e.data?.error?.code}))
    }catch(err){if(err?.fixtureCwdMismatch)throw err}
   }
  }
@@ -184,11 +184,14 @@ async function journalProof(mode) {
  const calls=rows.filter(x=>x.type==='tool/call'), results=rows.filter(x=>x.type==='tool/result')
  const source=rows.filter(x=>x.type==='user/message').map(x=>x.source)
  assert.deepEqual(source,mode==='wait'?['user','dsh-disconnect-relay','user']:['user','dsh-disconnect-relay'])
- const receipt=id=>results.find(x=>x.callId===id)
+ const rawId=id=>['auto','uncertain'].includes(mode)?id+'|fc_item_'+id:id
+ const receipt=id=>results.find(x=>x.callId===rawId(id))
+ const validReceipt=id=>{const got=receipt(id),call=calls.find(x=>x.callId===rawId(id));assert.ok(call&&got);assert.deepEqual(got.sourceEventSeqs,[call.seq]);return got}
  if(mode==='auto'||mode==='saved'){
   assert.equal(receipt('call_early_'+mode)?.isError,true)
   assert.equal(receipt('call_read_'+mode)?.isError,false)
   assert.equal(receipt('call_check_'+mode)?.isError,false)
+  assert.equal(validReceipt('call_read_'+mode).isError,false);assert.equal(validReceipt('call_check_'+mode).isError,false)
   assert.equal(receipt('call_write_'+mode)?.isError,false)
   assert.deepEqual(calls.map(x=>x.turn),[2,2,2,2])
   assert.ok(receipt('call_read_'+mode).step<receipt('call_check_'+mode).step)
@@ -204,8 +207,10 @@ async function journalProof(mode) {
   assert.equal(calls.some(x=>x.tool==='write'),false)
  }else if(mode==='text'){assert.equal(calls.length,0)}
  else if(mode==='uncertain'){
-  assert.equal(receipt('call_old_uncertain')?.isError,true);assert.equal(receipt('call_read_uncertain')?.isError,false)
+  assert.equal(validReceipt('call_old_uncertain').isError,true);assert.equal(validReceipt('call_read_uncertain').isError,false)
   assert.equal(receipt('call_check_uncertain')?.isError,true);assert.equal(receipt('call_write_uncertain')?.isError,true)
+ }else if(mode==='long'){
+  const longCall=calls.find(x=>x.tool==='read'&&x.callId.length>1024);assert.ok(longCall);const longReceipt=results.find(x=>x.callId===longCall.callId);assert.equal(longReceipt?.isError,false);assert.deepEqual(longReceipt.sourceEventSeqs,[longCall.seq]);assert.equal(receipt('call_check_long')?.isError,true);assert.equal(receipt('call_write_long')?.isError,true)
  }
  console.log('Native durable journal: '+mode,JSON.stringify(rows))
  return rows
@@ -303,14 +308,22 @@ try{
   assert.equal(await readFile(resolve(process.env.RELAY_FIXTURE_DIR,'seed.txt'),'utf8'),'R008 seed\n')
   console.log('PASS UNCERTAIN: A actual harmless failed write → B read succeeds but checkpoint not advertised/accepted, later write blocked. Seed unaffected.')
 
+  await fresh()
+  await start('R008_LONG read seed.txt, then write long-result.txt when permitted')
+  await switchModel(false,'long');await result('long')
+  traffic=await B('long');assert.equal(traffic.length,4)
+  assert.match(JSON.stringify(traffic[1].lastTool),/R008 seed/)
+  assert.match(JSON.stringify(traffic.at(-1).lastTool),/read-only verification/)
+  await absent('long')
+  console.log('PASS LONG: native read with overlong call ID succeeded but checkpoint and write blocked; result absent.')
   assert.deepEqual(errors,[])
   const reports={}
-  for(const mode of ['wait','auto','wrong','saved','stop','text','uncertain'])reports[mode]=await journalProof(mode)
+  for(const mode of ['wait','auto','wrong','saved','stop','text','uncertain','long'])reports[mode]=await journalProof(mode)
   // After the later realistic sessions, confirm Stop stayed stopped.
   await absent('stop');assert.equal((await B('stop')).length,3)
   observe()
   await writeFile(join(process.env.RUNNER_TEMP,'relay-native-auto-continue-proof.json'),JSON.stringify({host,candidate:process.env.RELAY_VERIFIED_SHA,mode:process.env.RELAY_MODE,traffic:await stats(),journal:reports},null,2))
-  console.log('Native auto-continue all eight scoped cases PASS')
+  console.log('Native auto-continue all nine scoped cases PASS')
 } catch(e) {
   console.log('NATIVE PAGE ERRORS',JSON.stringify(errors))
   console.log('LOCAL MOCK TRAFFIC',JSON.stringify(await stats().catch(()=>null)))

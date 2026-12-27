@@ -43,3 +43,5 @@ Model handoff worked alongside plugins for context management, chat import, the 
 同一来源的重试次数和间隔只在一个插件里设置，以免被其他插件覆盖。
 
 Configure retries for each provider in only one plugin to avoid conflicting policies.
+
+Candidate rc.2 checkpoint uses no model-supplied IDs. It requires a successful native read receipt in the immediately preceding step and a matching committed checkpoint receipt. Without these records, direct continuation remains read-only. Real model semantic correctness is not guaranteed.

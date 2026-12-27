@@ -5,6 +5,7 @@ const W='write',C=checkpointName
 function setup(g=createVerification(), id='s', opts={}){
   const session={id},agent={session,inbox:{nextTurn:[],nextStep:[]},model:{current:()=>({model:'B',provider:'mock'})}}
   let seq=0, step=0
+  const callSeq=new Map()
   const ctl=new AbortController(),exec=(name,callId)=>({agent,name,callId,rootCallId:callId,signal:ctl.signal})
   const ev=(type,data,extra={})=>g.event(session,{type,data,seq:++seq,...extra})
   const binding={waitForInstruction:false,noticeId:'n',actionId:'action',evidence:{needsReview:0,entries:[]},...opts}
@@ -14,10 +15,10 @@ function setup(g=createVerification(), id='s', opts={}){
   next()
   ev('user/message',{id:'delivery',source:{kind:'dsh-disconnect-relay',form:'notice'}})
   function calls(...list){ev('assistant/message',{turn:2,step,message:{content:list.map(([name,id])=>({type:'tool-call',name,id}))}})}
-  function start(name,id){ev('tool/call',{turn:2,step,name,callId:id});return seq}
-  function end(id,isError=false,extra={}){ev('tool/result',{turn:2,step,message:{toolCallId:id,isError}},extra)}
+  function start(name,id,admit=true){ev('tool/call',{turn:2,step,name,callId:id});callSeq.set(id,seq);if(name==='read'&&admit)g.noteRead(exec(name,id));return seq}
+  function end(id,isError=false,extra={},data={}){ev('tool/result',{turn:2,step,message:{toolCallId:id,isError,source:{kind:'tool',callId:id}},meta:{path:'/fixture',offset:1,totalLines:1,lines:[{number:1,text:'seed'}]},...data},{sourceEventSeqs:[callSeq.get(id)],...extra})}
   function read(id='r',fail=false){calls(['read',id]);const s=start('read',id);end(id,fail,{sourceEventSeqs:[s]})}
-  function cp(list=[[C,'c']],args={noticeId:'n',readCallId:'r'},e=exec(C,'c')){
+  function cp(list=[[C,'c']],args={},e=exec(C,'c')){
     calls(...list);start(C,'c');return g.complete(args,e)
   }
   function grant(){read();next();cp();end('c');next()}
@@ -25,8 +26,8 @@ function setup(g=createVerification(), id='s', opts={}){
 }
 test('receipt needs successful earlier read, independent check and committed success; same step stays closed',()=>{
  const f=setup();assert.equal(f.permitted(),false);assert.throws(()=>f.cp())
- f.next();f.read();assert.throws(()=>f.cp());f.next();assert.match(f.cp(),/next model step/);assert.equal(f.permitted(),false)
- f.end('c');assert.equal(f.permitted(),false);f.next();assert.equal(f.permitted(),true)
+ f.next();f.read();assert.throws(()=>f.cp());const b=setup();b.read();b.next();assert.match(b.cp(),/next model step/);assert.equal(b.permitted(),false)
+ b.end('c');assert.equal(b.permitted(),false);b.next();assert.equal(b.permitted(),true)
 })
 test('failed or unpaired read and failed checkpoint never open the gate',()=>{
  const f=setup();f.read('r',true);f.next();assert.throws(()=>f.cp())
@@ -108,4 +109,28 @@ test('legacy registration not exposed without official conditional execution API
  assert.equal(calls,0);assert.equal(unsupported({agent:{}}),false)
  const conflict=registerCheckpoint({tools:{register(){throw Error('conflict')},resolve(){},executable(){}},effect:f=>f()},{visible:()=>true})
  assert.equal(conflict({agent:{},toolSet:{}}),false)
+})
+
+test('opaque model-supplied arguments, stale evidence and non-object arguments never release gate',()=>{
+ for(const params of [{noticeId:'n',readCallId:'r'},{readCallId:'forged'},[],null,'{}']){
+  const f=setup();f.read();f.next();assert.throws(()=>f.cp(undefined,params));assert.equal(f.permitted(),false)
+ }
+ const stale=setup();stale.read();stale.next();stale.next();assert.throws(()=>stale.cp())
+})
+test('all read receipts in the immediately previous step must be native, admitted and successful',()=>{
+ const f=setup();f.calls(['read','r1'],['read','r2']);f.start('read','r1');f.end('r1');f.start('read','r2');f.end('r2');f.next();f.cp();f.end('c');f.next();assert.equal(f.permitted(),true)
+ const b=setup();b.calls(['read','r1'],['read','r2']);b.start('read','r1');b.end('r1');b.start('read','r2');b.end('r2',true);b.next();assert.throws(()=>b.cp())
+ const c=setup();c.calls(['read','r1'],['read','r2']);c.start('read','r1');c.end('r1');c.start('read','r2');c.next();assert.throws(()=>c.cp())
+})
+test('unadmitted or nested read and forged native receipt cannot release gate',()=>{
+ const f=setup();f.calls(['read','r']);f.start('read','r',false);f.end('r');f.next();assert.throws(()=>f.cp())
+ const b=setup();b.calls(['read','r']);b.start('read','r',false);b.g.noteRead({...b.exec('read','r'),parent:{}});b.end('r');b.next();assert.throws(()=>b.cp())
+ for(const data of [{meta:undefined},{message:{toolCallId:'r',isError:false,source:{kind:'tool',callId:'wrong'}}}]){
+  const c=setup();c.calls(['read','r']);c.start('read','r');c.end('r',false,{},data);c.next();assert.throws(()=>c.cp())
+ }
+ const d=setup();d.calls(['read','r']);d.start('read','r');d.end('r',false,{sourceEventSeqs:undefined});d.next();assert.throws(()=>d.cp())
+})
+test('checkpoint committed receipt must match actual call sequence, and repeated checkpoint stays closed',()=>{
+ const f=setup();f.read();f.next();f.cp();f.end('c',false,{sourceEventSeqs:[-1]});f.next();assert.equal(f.permitted(),false)
+ const b=setup();b.grant();assert.throws(()=>b.cp());assert.equal(b.g.visible(b.agent),false)
 })

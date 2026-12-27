@@ -12,7 +12,7 @@ If you hit a disconnect, timeout, rate limit, or quota limit and would rather no
 
 The new model starts a fresh turn in the same conversation and checks which actions completed and which still need verification. By default, it reports what it found and waits for the next user message. Uncheck **核对后等待指令** (Wait for instruction after verification) to let it continue the original task in the same turn after verification. Both modes require the user to confirm the model switch.
 
-Direct continuation does not skip the read-only verification stage. Any further non-read-only tool work requires a successful inspection with the read tool and the Relay checkpoint; ordinary DSH permissions still apply. Unconfirmed potential mutations, missing evidence, or actions outside the original authorization require stopping for the user. Relay cannot guarantee the model understands the task correctly.
+Direct continuation does not skip the read-only verification stage. Any further non-read-only tool work requires a successful inspection with the read tool, followed in the next model step by the Relay checkpoint called alone with an empty object. The plugin validates the actual read receipt internally, so the model need not copy opaque IDs; ordinary DSH permissions still apply. Unconfirmed potential mutations, missing evidence, or actions outside the original authorization require stopping for the user. Relay cannot guarantee the model understands the task correctly.
 
 > The quota lookup tool is unavailable in the first handoff turn in waiting mode, or before the verification checkpoint succeeds in direct continuation mode. The on-screen quota display still works.
 

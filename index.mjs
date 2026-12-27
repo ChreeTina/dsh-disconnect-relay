@@ -154,7 +154,11 @@ export function apply(ctx, config={}) {
   },{prepend:true})
 
   ctx.effect(()=>ctx.tools.guard(exec=>{
-    if(!exec.agent || READ_ONLY.has(exec.name)) return
+    if(!exec.agent)return
+    if(READ_ONLY.has(exec.name)){
+      if(exec.name==='read' && read().enabled)verification.noteRead(exec)
+      return
+    }
     const session=exec.agent.session
     if(controllers.get(session.id)?.snapshot().phase!=='resuming') {
       if(!relayTurn.has(session.id))relayTurn.set(session.id,hasOpenRelayNotice(session.snapshotEvents()))
@@ -162,7 +166,7 @@ export function apply(ctx, config={}) {
     }
     if(read().enabled && ((exec.name===checkpointName && isCheckpoint(exec) && verification.visible(exec.agent)) || verification.permits(exec)))return
     diagnostic.record('read-only-block','blocked')
-    if(read().enabled && verification.visible(exec.agent))return 'This relay is still in read-only verification. Inspect the relevant file with read. In a later step call relay_verify_continue alone, then continue the original task after success. If the tool or evidence is unavailable, stop and ask the user.'
+    if(read().enabled && verification.visible(exec.agent))return 'This relay is still in read-only verification. Inspect the relevant file with read. In the next model step call relay_verify_continue alone with {}, then continue the original task after success. If the tool or evidence is unavailable, stop and ask the user.'
     return 'The first relay turn is for read-only verification. Do not replay side effects; use a later user turn after checking what happened.'
   }), 'disconnect-relay: read-only first turn')
 

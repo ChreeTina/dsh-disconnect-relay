@@ -1,3 +1,7 @@
+# 0.3.13-rc.2 (candidate)
+
+- The same-turn verification checkpoint now takes an empty object. The plugin binds it to genuine admitted native read receipts from the immediately preceding model step instead of asking the model to copy opaque IDs. Existing permission boundaries and fail-closed behavior are preserved.
+
 # Changelog
 
 ## 0.3.12

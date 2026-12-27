@@ -15,7 +15,7 @@ const autoCommon=[
 export const autoTemplateStop=[
   'Once the task state is verified, continue only the original unfinished task in this turn. Do not wait for another user message merely to continue.',
   'For a text-only task that does not require further tools, continue from the verified conversation evidence directly.',
-  'Before any non-read-only tool, use the read tool to complete a relevant successful inspection in an earlier model step, then call relay_verify_continue alone with the noticeId from the DSH Relay header and the readCallId of that successful read. Never combine the checkpoint with a write or another tool call in the same step.',
+  'Before any non-read-only tool, use the read tool to complete a relevant successful inspection, then in the next model step call relay_verify_continue alone with an empty object {}. The plugin checks its own real read receipt; do not supply notice or call IDs. Never combine the checkpoint with a write or another tool call in the same step.',
   'Proceed only after the checkpoint returns success; normal host permissions still apply. If it fails, or a prior potentially mutating action cannot be safely verified, remain read-only and ask the user. A checkpoint does not prove understanding or authorize new work.',
 ].join('\n')
 

@@ -1,4 +1,4 @@
-name: Experimental rc.1 Windows Electron acceptance (no release)
+name: Experimental rc.2 Windows Electron acceptance (no release)
 on:
   push:
     branches: ['ci/relay-008-rc1-windows-1227']
@@ -35,12 +35,12 @@ jobs:
         run: |
           npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
           if($LASTEXITCODE){exit $LASTEXITCODE}
-          if((Get-Content package.json -Raw|ConvertFrom-Json).version -ne '0.3.13-rc.1'){throw 'Wrong release candidate'}
+          if((Get-Content package.json -Raw|ConvertFrom-Json).version -ne '0.3.13-rc.2'){throw 'Wrong release candidate'}
           $dest=Join-Path (Get-Location) artifacts
           New-Item -ItemType Directory $dest | Out-Null
           npm pack --ignore-scripts --pack-destination $dest; if($LASTEXITCODE){exit $LASTEXITCODE}
-          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.13-rc.1.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
-          if($got -ne 'f58cc7715dc27f69333879de65c6f064c4d189e518a1476e5905c13e0e40950a'){throw "Candidate SHA mismatch: $got"}
+          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.13-rc.2.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($got -ne 'c0106ae634e9147d03515f53a03d584dd97f84af77f1a0fa82ec98b54dd28e24'){throw "Candidate SHA mismatch: $got"}
           $got | Set-Content artifacts/verified-sha.txt
           Write-Host "Exact candidate $got"
           npm install --prefix tools/relay-winlab --ignore-scripts --no-audit --no-fund --no-package-lock --no-save playwright-core@1.57.0
@@ -86,7 +86,7 @@ jobs:
           if([regex]::Matches($overlay,$line).Count -ne 1){throw 'Unexpected retry fixture'}
           $overlay=$overlay.Replace($line,$line+[Environment]::NewLine+"        retryPolicy:`n          mode: normal`n          maxRetries: 1`n          retryableCodes: [RATE_LIMIT]`n          backoff: {initialDelayMs: 30000, maxDelayMs: 45000, jitterRatio: 0}")
           [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
-          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.13-rc.1.tgz).Path
+          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.13-rc.2.tgz).Path
           $env:RELAY_VERIFIED_SHA=(Get-Content artifacts/verified-sha.txt -Raw).Trim()
           if(Get-NetTCPConnection -LocalPort 9222,37921 -State Listen -ErrorAction SilentlyContinue){throw 'Fixture ports occupied'}
           $installer=Start-Process -FilePath (Join-Path $env:RUNNER_TEMP 'dsh-rc5.exe') -ArgumentList @('/S',"/D=$install") -WindowStyle Hidden -PassThru
@@ -106,7 +106,7 @@ jobs:
             if($LASTEXITCODE){throw 'Native plugin install failed'}
             python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME $env:RELAY_MODE
             if($LASTEXITCODE){throw 'Native payload mismatch'}
-            node tools/relay-winlab/probe.mjs 0.3.0-rc.5 0.3.13-rc.1 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
+            node tools/relay-winlab/probe.mjs 0.3.0-rc.5 0.3.13-rc.2 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
             if($LASTEXITCODE){throw 'Actual native host readback failed'}
             Get-Content (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json') -Raw
             "Native Electron RC5 candidate installation and host diagnostics readback passed." >> $env:GITHUB_STEP_SUMMARY
@@ -144,7 +144,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: relay-rc1-native-${{ matrix.mode }}
+          name: relay-rc2-native-${{ matrix.mode }}
           path: |
             artifacts/verified-sha.txt
             artifacts/proof/*.json

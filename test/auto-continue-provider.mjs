@@ -15,7 +15,7 @@ const server=http.createServer(async(req,res)=>{
   const toolNames=(body.tools||[]).map(x=>x.function?.name)
   const noticeId=serialized.match(/\[DSH Relay ([0-9a-f-]{36})\]/i)?.[1]
   const record={side,mode,n,noticeId,toolNames,userMessages:msgs.filter(x=>x.role==='user').length,
-    lastTool:msgs.filter(x=>x.role==='tool').at(-1),explicitContinue:serialized.includes('R008_EXPLICIT_CONTINUE')}
+    checkpointSchema:(body.tools||[]).find(x=>x.function?.name==='relay_verify_continue')?.function?.parameters,lastTool:msgs.filter(x=>x.role==='tool').at(-1),explicitContinue:serialized.includes('R008_EXPLICIT_CONTINUE')}
   stats.push(record)
   if(side==='old')return send(res,429,{error:{message:'insufficient_quota: local-only fixture',code:'insufficient_quota',type:'insufficient_quota'}})
   const chunk=(delta,finish_reason=null)=>({id:'relay008-'+side+'-'+mode+'-'+n,object:'chat.completion.chunk',created:1700000000,model:body.model,choices:[{index:0,delta,finish_reason}]})
@@ -29,7 +29,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const file=mode+'-result.txt'
   const write=(id='call_write_'+mode)=>tools(['write',id,{file_path:file,content:'R008 verified seed result\n'}])
-  const check=(readCallId='call_read_'+mode)=>tools(['relay_verify_continue','call_check_'+mode,{noticeId,readCallId}])
+  const check=(args={})=>tools(['relay_verify_continue','call_check_'+mode,args])
   const read=()=>tools(['read','call_read_'+mode,{file_path:'seed.txt'}])
   if(!toolNames.includes('read')||!toolNames.includes('write'))return answer('R008 fixture cannot test native tools')
   if(mode==='wait'){
@@ -47,7 +47,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(mode==='wrong'){
     if(n===1)return read()
-    if(n===2)return check('fake-read-id')
+    if(n===2)return check({noticeId,readCallId:'fake-read-id'})
     if(n===3)return write()
     return answer('R008_WRONG_DONE')
   }

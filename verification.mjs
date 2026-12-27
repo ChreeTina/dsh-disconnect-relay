@@ -5,6 +5,19 @@ const readers=new Set(['read','glob','grep','skill'])
 const ordinary=m=>!m?.source || ['user','human','composer'].includes(m.source.kind)
 const appended=e=>e.surfaceOp===undefined || e.surfaceOp==='append'
 const idOK=x=>typeof x==='string' && /^[\w.:-]{1,100}$/.test(x)
+const rootExec=exec=>!!exec && !exec.parent && (!exec.rootCallId || exec.rootCallId===exec.callId)
+const emptyArgs=a=>!!a && typeof a==='object' && !Array.isArray(a) && Object.keys(a).length===0
+const matchesResult=(data,event,receipt,key)=>data.message?.toolCallId===key &&
+  data.message?.source?.kind==='tool' && data.message.source.callId===key &&
+  data.message.isError===false && !data.error && Number.isSafeInteger(event.seq) &&
+  event.seq>receipt.seq && Array.isArray(event.sourceEventSeqs) &&
+  event.sourceEventSeqs.length===1 && event.sourceEventSeqs[0]===receipt.seq
+// The native text-read result exposes structured metadata on both current
+// and legacy hosts; text or a model's asserted read ID is never evidence.
+const nativeReadMeta=m=>!!m && typeof m.path==='string' && m.path.length>0 &&
+  Number.isSafeInteger(m.offset) && m.offset>=1 && Number.isSafeInteger(m.totalLines) &&
+  m.totalLines>=0 && Array.isArray(m.lines) &&
+  m.lines.every(x=>Number.isSafeInteger(x?.number)&&x.number>=1&&typeof x.text==='string')
 const error='Relay verification is not complete. Do not repeat an uncertain action. Explain what is missing and wait for the user.'
 const safeEvidence=e=>{
   if(!e || !Array.isArray(e.entries) || !Number.isSafeInteger(e.needsReview))return false
@@ -18,7 +31,7 @@ export function createVerification(){
     if(b?.waitForInstruction!==false || !idOK(b.noticeId) || !idOK(b.actionId) ||
       !idOK(message?.id) || !safeEvidence(b.evidence))return
     gates.set(agent.session.id,{agent,message:message.id,id:b.noticeId,action:b.actionId,
-      route:agent.model.current(),stage:'armed',reads:new Map()})
+      route:{...agent.model.current()},stage:'armed',reads:new Map()})
   }
   function expire(s){gates.delete(s.id)}
   function event(s,e){
@@ -39,59 +52,69 @@ export function createVerification(){
     if(e.type==='step/start' && d.turn===g.turn){
       if(!Number.isSafeInteger(d.step) || (g.step!==undefined && d.step<=g.step))return expire(s)
       if(g.effects?.size)return expire(s)
-      g.effects=new Set();g.step=d.step;g.sole=undefined;g.now=undefined;return
+      g.effects=new Set();g.previousStep=g.step;g.step=d.step;g.sole=undefined;g.declared=new Map();g.now=undefined;return
     }
     if(d.turn!==g.turn || d.step!==g.step || !appended(e))return
     if(e.type==='assistant/message'){
       const calls=d.message?.content?.filter(x=>x?.type==='tool-call')??[]
       g.sole=calls.length===1?calls[0]:undefined
+      for(const c of calls)if(idOK(c.id))g.declared.set(c.id,c.name)
     }else if(e.type==='tool/call'){
-      g.now={name:d.name,callId:d.callId}
+      g.now={name:d.name,callId:d.callId,seq:e.seq}
       if(g.stage==='verified' && !readers.has(d.name))g.effects.add(d.callId)
       if(d.name==='read' && idOK(d.callId)){
         if(g.reads.size>=128 || g.reads.has(d.callId))return expire(s)
-        g.reads.set(d.callId,{step:g.step,seq:e.seq,success:false})
+        g.reads.set(d.callId,{step:g.step,seq:e.seq,admitted:false,declared:g.declared?.get(d.callId)==='read',success:false})
       }
     }else if(e.type==='tool/result'){
       const key=d.message?.toolCallId,r=g.reads.get(key)
       if(g.effects?.delete(key) && (d.message.isError!==false || d.error))return expire(s)
-      const matchedSeq=x=>!e.sourceEventSeqs || (e.sourceEventSeqs.length===1 && e.sourceEventSeqs[0]===x)
+
       if(r && r.step===g.step){
         if(r.seen)return expire(s)
-        r.seen=true;r.success=d.message.isError===false && !d.error && matchedSeq(r.seq)
+        r.seen=true;r.success=r.admitted && r.declared && matchesResult(d,e,r,key) && nativeReadMeta(d.meta)
       }
       if(g.pending?.callId===key && g.pending.step===g.step){
-        if(d.message.isError===false && !d.error && g.stage==='checking'){
+        if(matchesResult(d,e,g.pending,key) && g.stage==='checking'){
           g.stage='verified';g.grantedStep=g.step
         }
         g.pending=undefined
       }
     }
   }
-  function live(exec){
-    const a=exec?.agent,s=a?.session,g=gates.get(s?.id)
-    if(!g||g.agent!==a||g.agent.session!==s||exec.signal?.aborted!==false||
+  function bound(a){
+    const s=a?.session,g=gates.get(s?.id)
+    if(!g||g.agent!==a||g.agent.session!==s||
       a.inbox?.nextTurn?.length||a.inbox?.nextStep?.length)return
     const r=a.model.current()
     if(!r || r.provider!==g.route?.provider || r.model!==g.route?.model || r.reasoningEffort!==g.route?.reasoningEffort)return
     return g
   }
+  function live(exec){return exec?.signal?.aborted===false?bound(exec.agent):undefined}
+  // Admission is captured from an actual native, model-direct dispatched read,
+  // not from client arguments or tool-name text inside the conversation.
+  function noteRead(exec){
+    const g=live(exec),r=g?.reads.get(exec?.callId)
+    if(g?.stage==='checking' && rootExec(exec) && exec.name==='read' &&
+      r?.step===g.step && r.declared && Number.isSafeInteger(r.seq))r.admitted=true
+  }
+  const previousReads=g=>Array.from(g?.reads.values()??[]).filter(r=>r.step===g?.previousStep)
   function complete(args,exec){
-    const g=live(exec),r=g?.reads.get(args?.readCallId)
-    if(!g || g.stage!=='checking' || exec.parent || (exec.rootCallId && exec.rootCallId!==exec.callId) ||
+    const g=live(exec),receipts=previousReads(g)
+    if(!g || g.stage!=='checking' || !rootExec(exec) ||
       g.now?.name!==checkpointName || g.now.callId!==exec.callId ||
-      g.sole?.name!==checkpointName || g.sole?.id!==exec.callId ||
-      !args || args.noticeId!==g.id || !r?.success || !(r.step<g.step) || g.pending)throw new Error(error)
-    g.pending={callId:exec.callId,step:g.step}
+      g.sole?.name!==checkpointName || g.sole?.id!==exec.callId || g.declared?.size!==1 ||
+      !emptyArgs(args) || !Number.isSafeInteger(g.previousStep) || g.previousStep!==g.step-1 || !receipts.length || !receipts.every(r=>r.success) || g.pending || !Number.isSafeInteger(g.now.seq))throw new Error(error)
+    g.pending={callId:exec.callId,step:g.step,seq:g.now.seq}
     return 'Verification receipt recorded. Continue the original task in the next model step. Normal host permissions still apply.'
   }
   function permits(exec){const g=live(exec);return !!g && g.stage==='verified' && g.step>g.grantedStep}
-  function visible(a){const g=gates.get(a?.session?.id);return !!g && g.agent===a && g.stage==='checking'}
-  return {arm,event,expire,complete,permits,visible,clear:()=>gates.clear()}
+  function visible(a){const g=bound(a);return !!g && g.stage==='checking'}
+  return {arm,event,expire,noteRead,complete,permits,visible,clear:()=>gates.clear()}
 }
 export function registerCheckpoint(ctx,gate){
-  const tool={name:checkpointName,description:'After inspecting the interrupted task with read, acknowledge that successful read. Call alone, only for the current confirmed auto-continue relay, when it is safe to continue the original task. If evidence is unclear, stop and ask the user instead.',
-    parameters:{type:'object',properties:{noticeId:{type:'string'},readCallId:{type:'string'}},required:['noticeId','readCallId'],additionalProperties:false},
+  const tool={name:checkpointName,description:'After a successful native read in the immediately preceding model step, call this tool alone with an empty object {}. The plugin checks its own read receipt, so do not supply IDs. Use only for the current confirmed auto-continue relay when it is safe to continue the original task. If evidence is unclear, stop and ask the user instead.',
+    parameters:{type:'object',properties:{},additionalProperties:false},
     output:{schema:{type:'string'},render:(_,value)=>[{type:'text',text:value}]},
     async execute(args,exec){return gate.complete(args,exec)}}
   // Modern DSH: scoped registry. Older hosts expose a per-step activation

@@ -27,7 +27,7 @@ Direct continuation does not skip the read-only verification stage. Any further 
 
 The generic template is the default. Presets are available for GPT/Codex, Claude, DeepSeek, Gemini, Grok, Kimi, MiMo, GLM, Qwen, Doubao, and MiniMax. (You can also match templates by model name.)
 
-In **Settings → 断线接力 → 高级：接力提示词**, view, edit, preview, or restore a preset, or write your own. Relay combines the prompt and the previous turn’s tool records locally, without opening another model session or automatically sending another user message. Verification and continuation still use normal model requests and tool steps, which consume model quota. The optional flow saves a follow-up user instruction, not necessarily tokens. The result depends on the model taking over and may differ from what the original model would have produced.
+In **Settings → 断线接力 → 高级：接力提示词**, view, edit, preview, or restore a preset, or write your own. Relay combines the prompt and the previous turn’s tool records locally, without opening another model session or automatically sending another user message. Verification and continuation still use normal model requests and tool steps, which consume model quota.
 
 ## Reporting a problem
 

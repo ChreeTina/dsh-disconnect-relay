@@ -1,0 +1,80 @@
+name: Publish reviewed v0.3.13 once
+on:
+  push:
+    branches: ['release/relay-v013-1228']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.before == '851d9806af9832178280680fce18782602cb57b1' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MAIN_SHA: 851d9806af9832178280680fce18782602cb57b1
+      EXPECTED_SHA256: 7037f9b92ec88193b13969822ce24e3fdc310f53ca31368f09b5e482fec1e95f
+      TAG: v0.3.13
+      PACKAGE: dsh-disconnect-relay-0.3.13.tgz
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 851d9806af9832178280680fce18782602cb57b1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.24.0
+      - name: Verify immutable stable source and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$MAIN_SHA" ]]
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$MAIN_SHA" ]]
+          [[ -z "$(git ls-remote origin refs/tags/$TAG)" ]]
+          node -e 'if(require("./package.json").version!=="0.3.13")process.exit(1)'
+          npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          mkdir -p dist
+          npm pack --ignore-scripts --pack-destination dist
+          echo "$EXPECTED_SHA256  dist/$PACKAGE" | sha256sum -c -
+      - name: Create fixed-target draft, verify attached asset, publish once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          cat > release-notes.md <<'NOTES'
+          ## 新增 / What's new
+
+          - **核对后等待指令**默认开启。取消勾选后，接手模型完成核对可以直接继续原任务，不必再发一次「继续」。核对仍会正常调用模型并消耗额度。
+          - 直接继续仍先只读核对，由插件检验真实工具回执，无需模型手抄调用 ID；无法确认的修改或缺少证据时仍停下，原 DSH 工具权限不变。
+          - Wait after verification remains the default. Opt out per handoff or in Settings to continue without an extra user instruction, not without token usage. Receipt-based verification keeps ordinary host permissions and stops when side effects remain uncertain.
+
+          ## 验证 / Validation
+
+          最终 rc.3 候选：77/77 单元测试，8 个真实 Web 宿主共 65/65 模拟专项；官方签名 RC5 Windows Desktop 单装与 9 插件混装合计 26/26 模拟专项（[CI](https://github.com/ChreeTina/dsh-disconnect-relay/actions/runs/52146909560)）。正式包仅调整版本号、显示和文档，未另行以真实模型全量验证。
+          
+          真实官方 DeepSeek Flash 的受控文件接力成功发生在较早 rc.2 候选，一次原会话任务从读取、核对到写入及回读完成，没有追加人工指令。rc.3 的安全修复仅使用本地模拟模型复测，不保证所有模型或任务均能正确接力。既有兼容声明不扩展 DSH 0.4。
+          
+          The final rc.3 candidate passed 77 unit checks, 65 scoped checks on eight actual Web hosts and 26 native Windows RC5 solo/mixed checks using local simulated providers. The earlier rc.2 candidate completed one controlled real DeepSeek Flash file handoff. Stable production logic matches rc.3 apart from version metadata; the stable package was not separately tested against every real model. No new DSH 0.4 support is claimed.
+
+          安装说明：[compatibility](docs/compatibility.md)
+          
+          SHA256: 7037f9b92ec88193b13969822ce24e3fdc310f53ca31368f09b5e482fec1e95f
+          NOTES
+          gh release create "$TAG" "dist/$PACKAGE" --repo "$GITHUB_REPOSITORY" --target "$MAIN_SHA" --title "$TAG" --notes-file release-notes.md --draft
+          mkdir -p verified-asset
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PACKAGE" --dir verified-asset
+          echo "$EXPECTED_SHA256  verified-asset/$PACKAGE" | sha256sum -c -
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$MAIN_SHA" ]]
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')"
+          [[ "$tag_sha" == "$MAIN_SHA" ]]
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,url,targetCommitish,assets
+      - name: Verify anonymous public asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --retry-all-errors "https://github.com/ChreeTina/dsh-disconnect-relay/releases/download/$TAG/$PACKAGE" -o anonymous.tgz
+          echo "$EXPECTED_SHA256  anonymous.tgz" | sha256sum -c -

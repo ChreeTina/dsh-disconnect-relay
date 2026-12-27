@@ -1,5 +1,11 @@
 /** Local synthetic model, no API credentials or external services. */
 import http from 'node:http'
+import assert from 'node:assert/strict'
+import {resolve,relative,isAbsolute,basename} from 'node:path'
+assert.equal(process.platform,'win32');assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
+const fixture=resolve(process.env.RELAY_FIXTURE_DIR),rel=relative(resolve(process.env.RUNNER_TEMP),fixture)
+assert.ok(rel&&!rel.startsWith('..')&&!isAbsolute(rel));assert.equal(basename(fixture),'fixture-workspace')
+const local=name=>resolve(fixture,name)
 const stats=[], counts=new Map()
 const send=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json'}); res.end(JSON.stringify(data))}
 const server=http.createServer(async(req,res)=>{
@@ -28,14 +34,14 @@ const server=http.createServer(async(req,res)=>{
     event(chunk({},'tool_calls'));done()
   }
   const file=mode+'-result.txt'
-  const write=(id='call_write_'+mode)=>tools(['write',id,{file_path:file,content:'R008 verified seed result\n'}])
+  const write=(id='call_write_'+mode)=>tools(['write',id,{file_path:local(file),content:'R008 verified seed result\n'}])
   const check=(readCallId='call_read_'+mode)=>tools(['relay_verify_continue','call_check_'+mode,{noticeId,readCallId}])
-  const read=()=>tools(['read','call_read_'+mode,{file_path:'seed.txt'}])
+  const read=()=>tools(['read','call_read_'+mode,{file_path:local('seed.txt')}])
   if(!toolNames.includes('read')||!toolNames.includes('write'))return answer('R008 fixture cannot test native tools')
   if(side==='old'&&mode==='uncertain'&&n===1){
     // seed.txt is a regular file. This deliberately harmless write to a child
     // path cannot succeed and should produce an actual failed tool receipt.
-    return tools(['write','call_old_uncertain',{file_path:'seed.txt/not-a-file.txt',content:'safe local test'}])
+    return tools(['write','call_old_uncertain',{file_path:local('seed.txt/not-a-file.txt'),content:'safe local test'}])
   }
   if(mode==='text')return answer('R008_TEXT_DONE')
   if(mode==='uncertain'){

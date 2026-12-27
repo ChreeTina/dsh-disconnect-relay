@@ -67,28 +67,25 @@ try{
  console.log('Native fixture workspace registration:',JSON.stringify(registered))
  assert.ok(registered.ok&&registered.created!==null&&registered.titleMatches&&registered.pathMatches&&registered.idPresent,'fixture workspace was not verified')
  const editor=page.locator('[data-composer-input=true][contenteditable=true]')
- const pick=page.getByRole('menuitem',{name:'fixture-workspace',exact:true})
- for(let i=0;i<45;i++){
-   let handled=false
-   for(const n of [/^(Continue|继续)$/,/^(Keep status quo|保持现状)$/,/^(Got it|知道了)$/]){
-     const b=page.getByRole('button',{name:n}).first();if(await b.isVisible()){await b.click({timeout:2500}).catch(()=>{});handled=true;break}
-   }
-   if(!handled && await editor.isVisible())break
-   if(!handled && await pick.isVisible())await pick.click()
-   else if(!handled){
-     const choose=page.getByRole('button',{name:/^(Choose workspace|选择工作区)$/}).first()
-     if(await choose.isVisible())await choose.click({timeout:2500}).catch(()=>{})
-     else {
-       const known=page.getByText('fixture-workspace',{exact:true}).first()
-       if(await known.isVisible())await known.click({timeout:2500}).catch(()=>{})
-     }
-   }
-   await page.waitForTimeout(800)
+ // Workspace/create registers a workspace, but does not select it. An editor
+ // already visible may belong to the default workspace. Always create sessions
+ // through the fixture workspace's explicit row action (official RC5 UI).
+ for(const n of [/^(Continue|继续)$/,/^(Keep status quo|保持现状)$/,/^(Got it|知道了)$/]){
+   const b=page.getByRole('button',{name:n}).first();if(await b.isVisible())await b.click({timeout:2500}).catch(()=>{})
  }
- await editor.waitFor({state:'visible'})
- const initialFresh=page.getByRole('button',{name:/^(New session|新建会话|新会话)$/}).first()
- if(await initialFresh.isVisible())await initialFresh.click()
- await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
+ async function fixtureFresh(){
+   const target=page.getByRole('button',{name:/^(New session in fixture-workspace|在“fixture-workspace”中新建会话)$/})
+   const title=page.getByRole('treeitem').filter({has:page.getByText('fixture-workspace',{exact:true})})
+   await title.first().waitFor({state:'visible',timeout:45000})
+   await title.first().hover()
+   await target.waitFor({state:'visible',timeout:15000})
+   assert.equal(await target.count(),1,'ambiguous fixture workspace row')
+   await target.click()
+   await editor.waitFor({state:'visible'})
+   await page.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
+   await page.waitForTimeout(400)
+ }
+ await fixtureFresh()
  const observe=()=>process.env.RELAY_MODE==='solo'?undefined:execFileSync(process.execPath,[fileURLToPath(new URL('./mix-managed.mjs',import.meta.url)),host,'observe'],{stdio:'inherit',timeout:45000})
 const p=page
 const errors=[], posts=[]
@@ -114,10 +111,7 @@ async function start(msg) {
   await button.click({timeout:15000}); latestPrompt=msg
 }
 async function fresh() {
-  await p.getByRole('button',{name:/^(New session|新建会话|新会话)$/}).first().click()
-  await editor.waitFor({state:'visible'})
-  await p.getByText('Relay Test A',{exact:true}).last().waitFor({state:'visible'})
-  await p.waitForTimeout(400)
+  await fixtureFresh()
 }
 async function open() {
   await p.waitForTimeout(800)
@@ -129,6 +123,9 @@ async function open() {
 const checkbox=()=>dialog.getByLabel('核对后等待指令',{exact:false})
 async function switchModel(wait,mode){
   await open()
+  let journalRows=[]
+  for(let i=0;i<45;i++){journalRows=await nativeJournal(mode);if(journalRows.length)break;await p.waitForTimeout(250)}
+  assert.ok(journalRows.length,'no durable fixture session header before handoff: '+mode)
   assert.equal((await B(mode)).length,0)
   await dialog.getByLabel('服务商',{exact:true}).selectOption('relay-new')
   const model=dialog.getByLabel('模型',{exact:true})
@@ -169,9 +166,11 @@ async function nativeJournal(mode) {
     const st=await lstat(file);if(!st.isFile()||st.size>8e6)continue
     const rows=zstdDecompressSync(await readFile(file),{maxOutputLength:2e7}).toString().trim().split('\n').map(JSON.parse)
     if(!rows.some(e=>e.type==='user/message'&&e.data?.source?.kind==='user'&&e.data?.content?.some(x=>x.type==='text'&&x.text.startsWith(label))))continue
+    const header=rows.find(e=>e.type==='session')
+    if(!header||typeof header.cwd!=='string'||resolve(header.cwd).toLowerCase()!==dir.toLowerCase())throw Object.assign(new Error('Generated fixture session cwd differs from verified workspace'),{fixtureCwdMismatch:true})
     return rows.filter(e=>['turn/start','turn/end','tool/call','tool/result','model/selection'].includes(e.type)||(e.type==='user/message'&&['user','dsh-disconnect-relay'].includes(e.data?.source?.kind)))
       .map(e=>({type:e.type,seq:e.seq,turn:e.data?.turn,step:e.data?.step,source:e.data?.source?.kind,tool:e.data?.name,callId:e.data?.callId??e.data?.message?.toolCallId,isError:e.data?.message?.isError,reason:e.data?.reason?.kind,code:e.data?.error?.code}))
-   }catch{}
+   }catch(err){if(err?.fixtureCwdMismatch)throw err}
   }
  }
  return []

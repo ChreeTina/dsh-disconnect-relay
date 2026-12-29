@@ -23,5 +23,5 @@ with tarfile.open(tar) as tf:
         n+=1
 assert n==14,n
 assert json.loads((pkg/'package.json').read_text(encoding='utf8'))['version']=='0.3.14-rc.1'
-assert re.search(r"""const\s+relayVersion\s*=\s*['"]0\.3\.13-rc\.3['"]""",(pkg/'client.js').read_text(encoding='utf8'))
+assert re.search(r"""const\s+relayVersion\s*=\s*['"]0\.3\.14-rc\.1['"]""",(pkg/'client.js').read_text(encoding='utf8'))
 print(json.dumps(dict(installedFilesMatched=n, localDiagnosticVersion='0.3.14-rc.1', sourcePackageSha256=expected, mode=mode)))

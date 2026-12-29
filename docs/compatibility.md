@@ -4,9 +4,9 @@
 
 ## 安装 / Installation
 
-从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载 `dsh-disconnect-relay-0.3.13.tgz`。
+从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载 `dsh-disconnect-relay-0.3.14.tgz`。
 
-Download `dsh-disconnect-relay-0.3.13.tgz` from GitHub Releases.
+Download `dsh-disconnect-relay-0.3.14.tgz` from GitHub Releases.
 
 ### DSH Web
 
@@ -15,23 +15,33 @@ Download `dsh-disconnect-relay-0.3.13.tgz` from GitHub Releases.
 Install with the DSH CLI, replacing the example path with the actual package path.
 
 ```bash
-dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.13.tgz"
+dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.14.tgz"
 ```
 
 ### Windows 桌面版 / Windows Desktop
 
-打开「添加插件 → 安装第三方插件」，在「包名或地址」中填入安装包地址，例如 `file:C:/Downloads/dsh-disconnect-relay-0.3.13.tgz`。
+打开「添加插件 → 安装第三方插件」，在「包名或地址」中填入安装包地址，例如 `file:C:/Downloads/dsh-disconnect-relay-0.3.14.tgz`。
 
-Open Add Plugin → Install third-party plugin, and enter the local package address, for example `file:C:/Downloads/dsh-disconnect-relay-0.3.13.tgz`.
+Open Add Plugin → Install third-party plugin, and enter the local package address, for example `file:C:/Downloads/dsh-disconnect-relay-0.3.14.tgz`.
 
 ## 支持版本 / Supported versions
 
 | 平台 / Platform | DSH 版本 / Versions |
 | --- | --- |
-| Web | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5` |
-| Windows Desktop | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5` |
+| Web | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5`、`0.4.0-rc.1` |
+| Windows Desktop | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5`、`0.4.0-rc.1` |
 
 ## 测试记录 / Test results
+
+### v0.3.14
+
+| 测试版本 / Build | 平台 / Platform | DSH | 结果 / Result |
+| --- | --- | --- | --- |
+| 0.3.14-rc.1 | Web | `0.3.0-rc.1`–`rc.5`、`0.3.0-alpha.1`、`0.2.3-alpha.4`、`0.2.2-rc.5`、`0.4.0-rc.1` | 78/78（含 0.4 单装、九插件混装与重试、停止专项 / Including standalone, nine-plugin mixed, retry and stop checks on 0.4） |
+| 0.3.14-rc.1 | Windows Desktop | `0.3.0-rc.5`、`0.4.0-rc.1` | 四组单装、混装测试通过 / All four standalone and mixed jobs passed |
+| 0.3.14-rc.1 | 单元测试 / Unit tests | — | 77/77 |
+
+[Windows CI 测试记录 / Windows CI results](https://github.com/ChreeTina/dsh-disconnect-relay/actions/runs/52415329998) · [正式发布包验证 / Release package verification](https://github.com/ChreeTina/dsh-disconnect-relay/releases/tag/v0.3.14)
 
 ### v0.3.13
 

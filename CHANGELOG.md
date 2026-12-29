@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.14
+
+- Add support for DSH 0.4.0-rc.1 on Web and Windows Desktop.
+- Refresh the relay card and settings with a more compact layout that adapts to narrow windows.
+
 ## 0.3.13
 
 - Choose whether to wait for the next user instruction after verification, globally or per model switch. Waiting remains the default.

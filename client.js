@@ -3,17 +3,38 @@ window.__ModuleLoader__.load({
   factory(require) {
     const R=require('react')
     const h=R.createElement
-    const primary={background:'#55388d',borderColor:'#9a81d3',color:'#fff'}
-    const chip={minHeight:32,padding:'6px 10px',font:'inherit',border:'1px solid #68598a',borderRadius:8,
-      background:'var(--color-bg-elevated,#262334)',color:'var(--color-fg,#efe9ff)',cursor:'pointer',boxSizing:'border-box'}
-    const form={...chip,width:'100%',minWidth:0,minHeight:38,padding:'6px 9px'}
-    const panel={position:'absolute',bottom:'calc(100% + 8px)',right:0,width:'min(368px,calc(100vw - 20px))',
-      padding:14,borderRadius:14,border:'1px solid #68598a',background:'var(--color-bg-elevated,#242033)',
-      color:'var(--color-fg,#efe9ff)',boxShadow:'0 10px 28px #0004',zIndex:50,display:'grid',gap:10,
-      boxSizing:'border-box',maxHeight:'min(536px,70dvh)',overflowY:'auto',overscrollBehavior:'contain',
+    const label='var(--dsw-alias-label-primary, var(--color-fg, CanvasText))'
+    const secondary='var(--dsw-alias-label-secondary, var(--color-fg-muted, GrayText))'
+    const surface='var(--dsw-alias-bg-layer-2, var(--color-bg-elevated, Canvas))'
+    const line='color-mix(in srgb, currentColor 12%, transparent)'
+    const accent='var(--dsw-alias-button-primary-fill, CanvasText)'
+    const primary={background:accent,color:'var(--dsw-alias-label-primary-foreground, Canvas)',fontWeight:600}
+    const chip={minHeight:32,padding:'5px 10px',font:'inherit',fontSize:13,lineHeight:1.4,border:0,borderRadius:10,
+      background:'color-mix(in srgb, currentColor 7%, transparent)',color:label,cursor:'pointer',boxSizing:'border-box'}
+    const form={...chip,borderRadius:7,width:'100%',minWidth:0,textOverflow:'ellipsis',fontSize:14}
+    const panel={position:'absolute',bottom:'calc(100% + 9px)',right:0,width:'min(344px,calc(100vw - 20px))',
+      padding:12,borderRadius:13,border:'1px solid '+line,background:surface,color:label,
+      boxShadow:'0 1px 4px #0000000d,0 10px 30px #0000001f',zIndex:50,display:'grid',gap:9,
+      fontSize:14,lineHeight:1.45,gridTemplateColumns:'minmax(0,1fr)',overflowWrap:'anywhere',
+      boxSizing:'border-box',maxHeight:'min(560px,70dvh)',overflowY:'auto',overscrollBehavior:'contain',
       transform:'translateX(var(--relay-shift,0px))'}
-    const muted={fontSize:'0.85em',opacity:0.82}
-    const sectionLabel={...muted,display:'grid',gap:4,minWidth:0}
+    const muted={fontSize:12.5,lineHeight:1.5,color:secondary}
+    const sectionLabel={display:'grid',alignItems:'center',minWidth:0,gridTemplateColumns:'66px minmax(0,1fr)',gap:8,fontSize:13}
+    const closeButton={...chip,padding:0,width:28,minHeight:28,borderRadius:14,fontSize:18,color:secondary}
+    const cardCss=`
+      [data-dsh-relay] [role=dialog] :is(button,select,input):focus-visible {outline:2px solid var(--dsw-focus-ring-color,#4180ed);outline-offset:1px}
+      [data-dsh-relay] [role=dialog] :is(select,input,button):disabled {cursor:default;opacity:.55}
+      [data-dsh-relay] [role=dialog] :is(button,select):enabled:hover {box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 32%,transparent)}
+      [data-dsh-relay] .relay-fields select {display:block;max-width:100%}
+      [data-dsh-relay] .relay-fields option {background:var(--dsw-alias-bg-layer-2,Canvas);color:var(--dsw-alias-label-primary,CanvasText)}
+      [data-dsh-relay] .relay-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+      [data-dsh-relay] .relay-actions button:disabled {cursor:default}
+      [data-dsh-relay] .relay-actions button:last-child:nth-child(odd) {grid-column:1/-1}
+      [data-dsh-relay] .relay-fields {display:grid;gap:6px}
+      @media (forced-colors:active) {
+        [data-dsh-relay] [role=dialog] :is(button,select,input) {outline:1px solid ButtonText}
+      }
+    `
     const IDLE_MS=1350, ACTIVE_MS=750, UNAVAILABLE_MS=1750
     const templates=[['generic','通用（默认）'],['auto','按模型自动选（实验）'],['gpt','GPT / Codex'],['claude','Claude'],
       ['deepseek','DeepSeek'],['gemini','Gemini'],
@@ -207,17 +228,24 @@ window.__ModuleLoader__.load({
       R.useLayoutEffect(()=>{
         if(!genuinelyOpen||!panelRef.current)return
         const el=panelRef.current
+        let shift=parseFloat(el.style.getPropertyValue('--relay-shift'))||0
         const fit=()=>{
-          el.style.setProperty('--relay-shift','0px')
           const box=el.getBoundingClientRect(), edge=10
-          const shift=box.left<edge?edge-box.left:Math.min(0,window.innerWidth-edge-box.right)
-          if(shift)el.style.setProperty('--relay-shift',shift+'px')
+          const left=box.left-shift, right=box.right-shift
+          const next=left<edge?edge-left:Math.min(0,window.innerWidth-edge-right)
+          if(next!==shift){
+            shift=next
+            el.style.setProperty('--relay-shift',shift+'px')
+          }
         }
         fit()
         if(manualFocus.current){manualFocus.current=false;el.focus({preventScroll:true})}
+        // The composer can reflow after a breakpoint change or sidebar transition.
+        const observer=typeof ResizeObserver==='function'?new ResizeObserver(fit):null
+        for(let owner=el.parentElement;owner;owner=owner.parentElement)observer?.observe(owner)
         window.addEventListener('resize',fit)
-        return()=>window.removeEventListener('resize',fit)
-      },[genuinelyOpen])
+        return()=>{observer?.disconnect();window.removeEventListener('resize',fit)}
+      },[genuinelyOpen,key])
       // The prompt auto-opens only on a fresh wait or terminal error, never after dismissal.
       R.useEffect(()=>{
         if(!key){if(selection.id){setOpen(false);setSelection({id:'',mode:'auto'});setProvider('');setModel('');setError('');setNotice('')}return}
@@ -267,7 +295,7 @@ window.__ModuleLoader__.load({
           h('button',{type:'button',ref:chipRef,'aria-label':'断线接力','aria-expanded':genuinelyOpen,
             'aria-controls':genuinelyOpen?panelId:undefined,'aria-haspopup':'dialog',
             style:{...chip,display:'inline-flex',alignItems:'center',gap:5,minHeight:30,padding:'3px 8px',whiteSpace:'nowrap',
-              color:'var(--color-fg-secondary, currentColor)',background:'transparent',borderColor:'var(--color-border, #69758b)'},
+              color:secondary,background:'transparent'},
             onClick:()=>{if(genuinelyOpen){close();return}manualFocus.current=true;setSelection({id:'idle',mode:'manual'});setOpen(true)}},
             h('svg',{width:14,height:14,viewBox:'0 0 16 16',fill:'none','aria-hidden':true,stroke:'currentColor',strokeWidth:1.4},
               h('path',{d:'M2.5 5h10.7M10.5 2.3 13.2 5l-2.7 2.7M13.5 11H2.8m2.7-2.7L2.8 11l2.7 2.7',strokeLinecap:'round',strokeLinejoin:'round'})),
@@ -277,7 +305,7 @@ window.__ModuleLoader__.load({
             onKeyDown:e=>{if(e.key==='Escape'){e.stopPropagation();close()}}},
             h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}},
               h('strong',null,'断线接力'),
-              h('button',{type:'button',style:{...chip,minWidth:32},'aria-label':'收起断线接力',onClick:close},'×')),
+              h('button',{type:'button',style:closeButton,'aria-label':'收起断线接力',onClick:close},'×')),
             h('div',{style:muted},'当前没有待接力的请求。模型请求失败后，可以在这里继续等待或切换模型。')):null)
       }
       const actionable=(phase==='offered'&&card)||!!packet?.actionId
@@ -325,36 +353,39 @@ window.__ModuleLoader__.load({
           }},packet?'断线接力：待处理':seconds>0?'断线接力 · '+seconds+' 秒':'断线接力'),
         !genuinelyOpen?null:h('section',{ref:panelRef,id:panelId,tabIndex:-1,'aria-label':'断线接力',role:'dialog',
           style:panel,onPointerDownCapture:pin,onKeyDown:e=>{if(e.key==='Escape'){e.stopPropagation();retain()}}},
+          h('style',null,cardCss),
           h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}},
-            h('div',null,h('strong',null,reason),h('div',{style:muted},sub)),
-            h('button',{type:'button',style:{...chip,minWidth:36},'aria-label':'收起断线接力',onClick:retain},'×')),
-          evidence?.needsReview?h('div',{style:{fontSize:'0.85em',padding:8,border:'1px solid #987046',borderRadius:8}},
+            h('div',{style:{flex:1,display:'flex',alignItems:'baseline',flexWrap:'wrap',gap:'2px 10px'}},h('strong',{style:{fontSize:15,fontWeight:650}},reason),h('div',{style:muted},sub)),
+            h('button',{type:'button',style:closeButton,'aria-label':'收起断线接力',onClick:retain},'×')),
+          evidence?.needsReview?h('div',{style:{fontSize:13,padding:10,background:'color-mix(in srgb,#e8a024 12%,transparent)',borderRadius:10}},
             h('strong',null,evidence.needsReview+' 项工具操作需要核对'),
             h('div',null,'可能已经执行。先核对实际结果，不会自动重做结果未知的操作。'),
             h('ul',{style:{paddingLeft:18,margin:'4px 0'}},...unverified.slice(0,3).map((x,i)=>
               h('li',{key:i},x.name+'：'+(x.outcome==='unknown'?'结果未知':'报错，实际影响待核对')))),
             evidence.needsReview>3?h('div',null,'另有 '+(evidence.needsReview-3)+' 项待核对。'):null):null,
-          h(RoutePicker,{key,providers,provider,providerState,modelState,pin,favorites:data?.favoriteProviders,
-            onSelect:value=>{if(value===provider)return;setProvider(value);setModels([]);setModel('');setError('')}}),
-          h('label',{style:sectionLabel},'模型',h('select',{'aria-label':'模型',style:form,value:model,disabled:!provider,
-            onFocus:pin,onChange:e=>{pin();setModel(e.target.value)}},
-            h('option',{value:''},modelState==='loading'?'加载模型…':modelState==='empty'?'没有可用模型':'选择模型'),
-            ...models.map(m=>h('option',{key:m.id,value:m.id},m.name||m.id)))),
-          h('label',{style:sectionLabel},'接力模板',h('select',{'aria-label':'接力模板',style:form,value:template,
-            onFocus:pin,onChange:e=>{pin();setTemplate(e.target.value)}},
-            ...templates.map(([id,label])=>h('option',{key:id,value:id},label)),
-            data?.customTemplateAvailable||template==='custom'?h('option',{value:'custom',disabled:!data?.customTemplateAvailable},'自定义'):null)),
-          h('label',{style:{display:'flex',alignItems:'center',gap:6,minWidth:0}},
-            h('input',{type:'checkbox','aria-label':'核对后等待指令',checked:waitForInstruction,disabled:!actionable||busy,
-              onChange:e=>{pin();setWaitChoice({id,value:e.target.checked})}}),'核对后等待指令'),
-          h('div',{style:muted},waitForInstruction?'仅在你确认后切换。接手模型先只读核对，再等你发出下一条指令。':
-            '仅在你确认后切换。核对通过后在本轮继续原任务；不能确认的操作仍会停下来。'),
-          error||catalogError?h('div',{role:'alert',style:{...muted,color:'#ffb795'}},error||catalogError):null,
+          h('div',{className:'relay-fields'},
+            h(RoutePicker,{key,providers,provider,providerState,modelState,pin,favorites:data?.favoriteProviders,
+              onSelect:value=>{if(value===provider)return;setProvider(value);setModels([]);setModel('');setError('')}}),
+            h('label',{style:sectionLabel},'模型',h('select',{'aria-label':'模型',style:form,value:model,disabled:!provider,
+              onFocus:pin,onChange:e=>{pin();setModel(e.target.value)}},
+              h('option',{value:''},modelState==='loading'?'加载模型…':modelState==='empty'?'没有可用模型':'选择模型'),
+              ...models.map(m=>h('option',{key:m.id,value:m.id},m.name||m.id)))),
+            h('label',{style:sectionLabel},'接力模板',h('select',{'aria-label':'接力模板',style:form,value:template,
+              onFocus:pin,onChange:e=>{pin();setTemplate(e.target.value)}},
+              ...templates.map(([id,label])=>h('option',{key:id,value:id},label)),
+              data?.customTemplateAvailable||template==='custom'?h('option',{value:'custom',disabled:!data?.customTemplateAvailable},'自定义'):null))),
+          h('div',{style:{display:'grid',gap:4,paddingInline:2}},
+            h('label',{style:{display:'flex',alignItems:'center',gap:8,minWidth:0,cursor:'pointer',fontWeight:550}},
+              h('input',{type:'checkbox',style:{width:16,height:16,margin:0,accentColor:accent,cursor:'pointer'},'aria-label':'核对后等待指令',checked:waitForInstruction,disabled:!actionable||busy,
+                onChange:e=>{pin();setWaitChoice({id,value:e.target.checked})}}),'核对后等待指令'),
+            h('div',{style:{...muted,paddingLeft:24,textWrap:'pretty'}},waitForInstruction?'仅在你确认后切换。接手模型先只读核对，再等你发出下一条指令。':
+              '仅在你确认后切换。核对通过后在本轮继续原任务；不能确认的操作仍会停下来。')),
+          error||catalogError?h('div',{role:'alert',style:{...muted,color:'var(--dsw-alias-state-error-primary,CanvasText)'}},error||catalogError):null,
           notice?h('div',{role:'status',style:muted},notice):null,
           !disabledSwitch&&quotaHint?.sessionId===sessionId&&quotaHint?.provider===provider&&quotaHint?.modelRead===modelRead&&
             models.some(m=>m.id===model)?h('div',{'data-relay-quota-hint':'',style:muted},
               waitForInstruction?'接力首轮暂不能调用「查额度」，界面上的额度显示不受影响。':'核对通过前暂不能调用「查额度」；界面上的额度显示不受影响。'):null,
-          h('div',{style:{display:'flex',gap:6,flexWrap:'wrap'}},
+          h('div',{className:'relay-actions'},
             h('button',{type:'button',style:chip,disabled:catalogBusy||busy,onClick:refreshCatalog},'重新获取列表'),
             h('button',{type:'button',style:chip,onClick:retain},packet?'稍后处理':'继续等待'),
             card?.kind==='failed'&&seconds===0?h('button',{type:'button',style:chip,disabled:busy||!actionable,onClick:()=>perform({action:'retry'})},'重试当前模型'):null,
@@ -391,16 +422,16 @@ window.__ModuleLoader__.load({
       [data-dsh-relay-settings] {
         --relay-label:var(--dsw-alias-label-primary, var(--color-fg, CanvasText));
         --relay-sub:var(--dsw-alias-label-secondary, var(--color-fg-muted, GrayText));
-        --relay-card:var(--dsw-alias-settings-card-fill, var(--color-bg-elevated, Canvas));
-        --relay-border:var(--dsw-alias-settings-card-stroke, color-mix(in srgb, currentColor 16%, transparent));
+        --relay-card:var(--dsw-alias-bg-layer-2, var(--color-bg-elevated, Canvas));
+        --relay-border:color-mix(in srgb,var(--relay-label) 10%,transparent);
         --relay-hover:var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent));
-        --relay-primary:var(--dsw-alias-button-primary-fill, #4d62d2);
+        --relay-primary:var(--dsw-alias-button-primary-fill, CanvasText);
         --relay-primary-text:var(--dsw-alias-label-primary-foreground, #fff);
         --relay-focus:var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #6699ff));
-        color:var(--relay-label);display:grid;min-width:0;gap:14px;padding:8px 0;line-height:1.45
+        color:var(--relay-label);display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:12px;padding:4px 0;line-height:1.4
       }
       [data-dsh-relay-settings] .relay-settings-card > .relay-settings-row:first-child {border-top:none}
-      [data-dsh-relay-settings] .relay-sources-scroll {display:grid;gap:2px;max-height:202px;overflow:auto;overscroll-behavior:contain}
+      [data-dsh-relay-settings] .relay-sources-scroll {display:grid;gap:2px;max-height:202px;grid-template-columns:minmax(0,1fr);overflow:auto;overscroll-behavior:contain}
       [data-dsh-relay-settings] .relay-sources-line,[data-dsh-relay-settings] .relay-sources-option {display:flex;gap:10px;align-items:center;justify-content:space-between;overflow-wrap:anywhere;min-width:0}
       [data-dsh-relay-settings] .relay-retry-title {flex-wrap:wrap;gap:6px 12px;margin-block-end:8px}
       [data-dsh-relay-settings] .relay-retry-badge {
@@ -409,7 +440,7 @@ window.__ModuleLoader__.load({
         background:color-mix(in srgb, var(--dsw-alias-brand-primary, var(--relay-primary)) 10%, var(--relay-card));
         border:1px solid color-mix(in srgb, var(--dsw-alias-brand-primary, var(--relay-primary)) 24%, var(--relay-border))
       }
-      [data-dsh-relay-settings] .relay-sources-option {font:inherit;font-size:13px;color:inherit;border:0;background:transparent;text-align:left;cursor:pointer;padding:6px;border-radius:8px}
+      [data-dsh-relay-settings] .relay-sources-option {font:inherit;font-size:13px;color:inherit;border:0;background:transparent;text-align:left;cursor:pointer;padding:5px 2px;border-radius:5px}
       [data-dsh-relay-settings] .relay-sources-option:hover {background:var(--relay-hover)}
       [data-dsh-relay-settings] .relay-sources-option:focus-visible {outline-offset:-2px}
       [data-dsh-relay-settings] .relay-settings-row[data-relay-wide] {grid-template-columns:minmax(0,1fr)}
@@ -419,21 +450,21 @@ window.__ModuleLoader__.load({
       [data-dsh-relay-settings] h4 {font-size:14px;font-weight:620}
       [data-dsh-relay-settings] .relay-settings-sub {color:var(--relay-sub);font-size:12px;overflow-wrap:anywhere}
       [data-dsh-relay-settings] .relay-settings-card {
-        min-width:0;border:1px solid var(--relay-border);border-radius:var(--dsw-radius-xl,14px);
+        min-width:0;border:1px solid var(--relay-border);border-radius:9px;
         background:var(--relay-card)
       }
       [data-dsh-relay-settings] .relay-settings-title,
-      [data-dsh-relay-settings] .relay-settings-summary {padding:12px 14px}
+      [data-dsh-relay-settings] .relay-settings-summary {padding:7px 10px}
       [data-dsh-relay-settings] .relay-settings-summary {
-        display:list-item;font-size:14px;font-weight:620;cursor:pointer;border-radius:var(--dsw-radius-xl,14px)
+        display:list-item;font-size:14px;font-weight:620;cursor:pointer;border-radius:9px
       }
       [data-dsh-relay-settings] .relay-settings-summary:hover {background:var(--relay-hover)}
       [data-dsh-relay-settings] .relay-settings-row {
         box-sizing:border-box;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;
-        gap:8px 16px;padding:10px 14px;border-top:1px solid var(--relay-border)
+        gap:5px 12px;padding:7px 10px;border-top:1px solid var(--relay-border)
       }
       [data-dsh-relay-settings] .relay-settings-row[data-relay-wide] {display:grid;gap:8px}
-      [data-dsh-relay-settings] .relay-settings-label {display:grid;flex:1 1 150px;gap:3px;min-width:0;overflow-wrap:anywhere}
+      [data-dsh-relay-settings] .relay-settings-label {display:grid;flex:1 1 150px;gap:1px;min-width:0;overflow-wrap:anywhere}
       [data-dsh-relay-settings] .relay-settings-label-text {font-size:13px;font-weight:570}
       [data-dsh-relay-settings] .relay-settings-input,[data-dsh-relay-settings] .relay-settings-action {
         box-sizing:border-box;font:inherit;font-size:13px;min-height:32px;color:var(--relay-label);
@@ -441,14 +472,14 @@ window.__ModuleLoader__.load({
         border-radius:var(--dsw-radius-md,8px);padding:4px 9px
       }
       [data-dsh-relay-settings] .relay-prompt-code {
-        margin:0;max-height:220px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;
-        padding:8px;border-radius:8px;border:1px solid var(--relay-border);font:12px/1.55 ui-monospace,monospace
+        margin:0;min-width:0;box-sizing:border-box;max-height:180px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;
+        padding:12px;border-radius:10px;background:color-mix(in srgb,var(--relay-label) 5%,transparent);font:12.5px/1.55 ui-monospace,monospace;scroll-margin-block-end:70px
       }
       [data-dsh-relay-settings] .relay-prompt-editor {resize:vertical;min-height:110px;line-height:1.5}
       [data-dsh-relay-settings] .relay-settings-input {width:100%;min-width:0}
-      [data-dsh-relay-settings] .relay-settings-number {width:84px}
+      [data-dsh-relay-settings] .relay-settings-number {width:76px;text-align:center;font-variant-numeric:tabular-nums}
       [data-dsh-relay-settings] .relay-settings-action {
-        padding-inline:12px;cursor:pointer;background:transparent
+        padding-inline:12px;cursor:pointer;background:color-mix(in srgb,var(--relay-label) 6%,transparent);border-color:transparent
       }
       [data-dsh-relay-settings] .relay-settings-action:not(:disabled):hover {background:var(--relay-hover)}
       [data-dsh-relay-settings] .relay-support-link {
@@ -484,13 +515,20 @@ window.__ModuleLoader__.load({
       [data-dsh-relay-settings] :is(button,input):disabled {cursor:default;opacity:.54}
       [data-dsh-relay-settings] .relay-settings-bar {
         position:sticky;bottom:0;z-index:1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
-        gap:8px;padding:10px 12px;border:1px solid var(--relay-border);
-        border-radius:var(--dsw-radius-xl,14px);background:var(--dsw-alias-bg-module-platform, var(--relay-card))
+        gap:8px;padding:9px 6px;border-top:1px solid var(--relay-border);background:var(--relay-card);box-shadow:0 28px 0 var(--relay-card)
       }
       [data-dsh-relay-settings] .relay-settings-bar-buttons {display:flex;gap:8px;flex-wrap:wrap}
       [data-dsh-relay-settings] .relay-settings-message {flex:1 1 140px;min-width:0}
       [data-dsh-relay-settings] .relay-settings-error {color:var(--dsw-alias-state-error-primary,#d24b56)}
       [data-dsh-relay-settings] .relay-settings-success {color:var(--dsw-alias-state-success-primary,#2da66e)}
+      [data-dsh-relay-settings] .relay-settings-row > :is(button,input,label,div) {scroll-margin-block-end:72px}
+      [data-dsh-relay-settings] .relay-sources-line {flex-wrap:wrap}
+      [data-dsh-relay-settings] .relay-sources-option {scroll-margin-block-end:68px}
+      [data-dsh-relay-settings] .relay-settings-input[type=search] {background:color-mix(in srgb,var(--relay-label) 5%,transparent);border-color:transparent;padding-inline:12px}
+      [data-dsh-relay-settings] .relay-sources-option > span:first-child {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
+      [data-dsh-relay-settings] .relay-settings-title,[data-dsh-relay-settings] .relay-settings-summary {background:color-mix(in srgb,var(--relay-label) 4%,transparent);border-radius:8px}
+      [data-dsh-relay-settings] .relay-settings-label-text {font-weight:600}
+      [data-dsh-relay-settings] .relay-settings-switch {transform:scale(.9);transform-origin:right}
       @media (prefers-reduced-motion:no-preference) {
         [data-dsh-relay-settings] .relay-settings-switch {transition:background-color 140ms linear}
         [data-dsh-relay-settings] .relay-settings-thumb {transition:transform 150ms ease,background-color 140ms linear}
@@ -618,7 +656,7 @@ window.__ModuleLoader__.load({
         h('summary',{className:'relay-settings-summary'},'高级：接力提示词'),
         !opened?null:h('div',{className:'relay-settings-row','data-relay-wide':'',role:'group','aria-label':'接力提示词设置'},
           sub('可改接手指令。工具记录由插件填入，核对前的只读限制不变。预览按当前「核对后等待指令」设置生成。修改后统一保存。'),
-          h('label',{className:'relay-settings-label'},'模板',h('select',{className:'relay-settings-input','aria-label':'查看哪套模板',value:profile,
+          h('label',{className:'relay-settings-label',style:{fontSize:13}},'模板',h('select',{className:'relay-settings-input','aria-label':'查看哪套模板',value:profile,
             onChange:e=>{clearPreview();setProfile(e.target.value);setEdit('')}},
             ...editableProfiles.map(([id,label])=>h('option',{key:id,value:id},label)))),
           !loaded?sub('正在读取模板…'):loaded.error?
@@ -642,7 +680,7 @@ window.__ModuleLoader__.load({
               visiblePreview.pending?sub('生成预览中…'):visiblePreview.text?pre('模拟接力通知',visiblePreview.text):
                 h('div',{role:'alert'},'预览生成失败，请重试。')):null)))
     }
-    const relayVersion='0.3.13'
+    const relayVersion='0.3.14'
     const backendReportSchema='dsh-disconnect-relay/diagnostics-v1'
     const localReportSchema='dsh-disconnect-relay/diagnostics-local-v1'
     function diagnosticAttempt(signal){
@@ -897,7 +935,7 @@ window.__ModuleLoader__.load({
         h('style',null,settingsCss),
         h('header',{className:'relay-settings-head'},h('h3',null,'断线接力'),
           h('p',{className:'relay-settings-sub'},'管理输入框入口、失败提示和指定服务商的重试策略。')),
-        h('form',{onSubmit:save,noValidate:true,style:{display:'grid',gap:12,minWidth:0},'aria-busy':busy},
+        h('form',{onSubmit:save,noValidate:true,style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:8,minWidth:0},'aria-busy':busy},
           h('section',{className:'relay-settings-card','aria-labelledby':sectionId+'-basic'},
             h('div',{className:'relay-settings-title'},h('h4',{id:sectionId+'-basic'},'基础设置')),
             ...settingFields.slice(0,4).map(field)),

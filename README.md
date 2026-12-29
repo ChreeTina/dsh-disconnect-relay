@@ -12,6 +12,12 @@ https://github.com/user-attachments/assets/f69b9578-2b06-4774-96dc-a7b99329f610
 
 [DSH 社区展示帖](https://github.com/deepseek-ai/deepseek-harness/discussions/16743)
 
+## 界面实拍
+
+![接力卡](https://raw.githubusercontent.com/ChreeTina/dsh-disconnect-relay/v0.3.14/docs/screenshots/relay-card.png)
+
+![设置页](https://raw.githubusercontent.com/ChreeTina/dsh-disconnect-relay/v0.3.14/docs/screenshots/relay-settings.png)
+
 ## 安装
 
 在 DSH 插件市场搜索「断线接力」或 `dsh-disconnect-relay`，也可以从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载插件安装包。

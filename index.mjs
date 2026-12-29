@@ -133,16 +133,16 @@ export function apply(ctx, config={}) {
     }
     if(c) c.observe(event)
   })
-  ctx.on('agent/request-error',(p,next)=>{
+  function onRequestFailure(p,next,failure,provider){
     if(read().enabled && !p.signal.aborted){
       const c=get(p.agent)
       if(c){
-        diagnostic.record('request-failed',p.failure?.code)
-        c.failure(p.turn,p.failure)
+        diagnostic.record('request-failed',failure?.code)
+        c.failure(p.turn,failure)
         const settings=read()
-        const override=allowRetryOverride(p.provider,settings) ? retryOverride(p.failure,settings) : undefined
+        const override=allowRetryOverride(provider,settings) ? retryOverride(failure,settings) : undefined
         if(override) {
-          const group=quota.has(p.failure.code)?'quota':'transient'
+          const group=quota.has(failure.code)?'quota':'transient'
           diagnostic.record('retry-policy',group)
           const count=retryCounts.get(p.agent.session.id)?.[group]??0
           // Also bound retries across changes to the native policy key, e.g. a new Retry-After.
@@ -151,6 +151,13 @@ export function apply(ctx, config={}) {
       }
     }
     return next()
+  }
+  // Host 0.4 dispatches request-finish for every result (including successes).
+  // Keep the native retry executor as the sole owner of wait/cancellation.
+  ctx.on('agent/request-error',(p,next)=>onRequestFailure(p,next,p.failure,p.provider),{prepend:true})
+  ctx.on('agent/request-finish',(p,next)=>{
+    if(p.reason.kind!=='error' && p.reason.kind!=='aborted')return next()
+    return onRequestFailure(p,next,p.reason.failure,p.config.provider)
   },{prepend:true})
 
   ctx.effect(()=>ctx.tools.guard(exec=>{

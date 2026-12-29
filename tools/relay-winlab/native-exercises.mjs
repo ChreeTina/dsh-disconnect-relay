@@ -35,23 +35,37 @@ export async function inventory(page){
 }
 // Start at a new test session using test/mock-overlay.yml, fresh loopback mock on 37921, no subscription or API keys.
 export async function dismissCostNoticeWhenShown(page){
-  const dialog=page.getByRole('dialog',{name:/^(Compatibility fix|兼容修复)$/})
-  await page.addLocatorHandler(dialog,async visible=>{
-    // The community package can show its migration question only after A's first use.
-    // Decline its OPTIONAL history migration using its own visible button; never force a click past a modal.
-    await visible.getByRole('button',{name:/^(Keep status quo|保持现状)$/}).click()
-    await visible.waitFor({state:'hidden',timeout:6000})
-    console.log('Dismissed the optional cost-history migration with Keep status quo.')
-  },{times:2})
+  // Both optional community-plugin modals can appear together. Only dismiss
+  // the visible topmost actionable button; never force through another dialog.
+  const compat=page.getByRole('dialog',{name:/^(Compatibility fix|兼容修复)$/})
   const intro=page.locator('dialog.cm-context-intro[aria-labelledby="cm-context-intro-title"]').filter({
     has:page.getByRole('heading',{name:/^(See context usage and costs together|让上下文占用与费用一起可见)$/})
   })
-  await page.addLocatorHandler(intro,async visible=>{
-    // Decline optional context-cost integration (not the separate history migration).
-    await visible.getByRole('button',{name:/^(Not now|暂不启用)$/}).click()
-    await visible.waitFor({state:'hidden',timeout:6000})
-    console.log('Declined optional context-cost integration with Not now.')
-  },{times:2})
+  const modals=page.locator('dialog[open].cm-codex-compat-dialog, dialog[open].cm-context-intro').first()
+  await page.addLocatorHandler(modals,async()=>{
+    for(let i=0;i<25;i++){
+      if(!(await compat.isVisible())&&!(await intro.isVisible()))return
+      const actions=[
+        [compat, /^(Keep status quo|保持现状)$/, 'Dismissed optional cost-history migration.'],
+        [intro, /^(Not now|暂不启用)$/, 'Declined optional context-cost integration.']
+      ]
+      let acted=false
+      for(const [dialog,label,note] of actions){
+        if(!(await dialog.isVisible()))continue
+        const b=dialog.getByRole('button',{name:label})
+        if(!(await b.isVisible())||!(await b.isEnabled()))continue
+        const topmost=await b.evaluate(el=>{
+          const r=el.getBoundingClientRect()
+          const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+          return !!hit&&el.contains(hit)
+        }).catch(()=>false)
+        if(!topmost)continue
+        try{await b.click({timeout:1500});console.log(note);acted=true;break}catch{}
+      }
+      if(!acted)await page.waitForTimeout(150)
+    }
+    assert.ok(!(await compat.isVisible())&&!(await intro.isVisible()),'Optional stacked community-plugin modals remained open')
+  },{times:4})
 }
 export async function switchOnce(page,observeActive,streamStop=false){
   await guard(page)

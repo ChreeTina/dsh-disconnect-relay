@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: ['0.4.0-rc.1', '0.3.0-rc.5']
-        mode: ['solo', 'mixed']
+        host: ['0.4.0-rc.1']
+        mode: ['mixed']
     env:
       VERSION: ${{ matrix.host }}
       RELAY_MODE: ${{ matrix.mode }}

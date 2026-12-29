@@ -1,8 +1,8 @@
 """Verify all nine exact, downloaded community tarballs against the active profile's installed files."""
 import hashlib,json,sys,tarfile
 from pathlib import Path,PurePosixPath
-archives,home=map(Path,sys.argv[1:])
-rows=json.loads((Path(__file__).parent/'mixed-lock.json').read_text(encoding='utf8'))['0.3.0-rc.5']
+archives,home=map(Path,sys.argv[1:3])
+rows=json.loads((Path(__file__).parent/'mixed-lock.json').read_text(encoding='utf8'))[sys.argv[3]]
 assert len(rows)==9 and len({p['name'] for p in rows})==9
 profile=home/'profiles'/'desktop'; deps=json.loads((profile/'package.json').read_text(encoding='utf-8-sig')).get('dependencies',{})
 assert {x for x in deps if not x.startswith('@deepseek-ai/')}=={'dsh-disconnect-relay',*(p['name'] for p in rows)}

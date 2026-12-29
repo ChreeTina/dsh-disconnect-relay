@@ -1,12 +1,11 @@
-# 0.3.13-rc.3 (candidate)
-
-- Preserve bounded opaque host tool-call IDs (including Responses composite IDs) for internal receipt correlation. Malformed, oversize, ambiguous or orphan records remain unknown and cannot clear the automatic verification gate; display IDs are sanitized separately.
-
-# 0.3.13-rc.2 (candidate)
-
-- The same-turn verification checkpoint now takes an empty object. The plugin binds it to genuine admitted native read receipts from the immediately preceding model step instead of asking the model to copy opaque IDs. Existing permission boundaries and fail-closed behavior are preserved.
-
 # Changelog
+
+## 0.3.13
+
+- Choose whether to wait for the next user instruction after verification, globally or per model switch. Waiting remains the default.
+- Direct continuation starts read-only. A successful native read and a separate empty-argument verification checkpoint must be recorded before further non-read-only tool steps. Ordinary DSH permissions still apply; unconfirmed mutations or missing evidence require user input.
+- Correlate bounded opaque host call IDs, including composite Responses IDs, without asking models to copy them. Malformed, ambiguous or unmatchable results remain unknown.
+- Keep the existing supported host range; no DSH 0.4 admission added. See compatibility notes for exact candidate validation coverage and the separate real-model experiment.
 
 ## 0.3.12
 

@@ -11,7 +11,7 @@ import {access,readFile,writeFile,readdir,lstat} from 'node:fs/promises'
 import {zstdDecompressSync} from 'node:zlib'
 import {join} from 'node:path'
 const host=process.argv[2]
-assert.ok(/^0\.(?:2|3)\.[0-3]-(?:alpha|rc)\.[1-9]$/.test(host),'invalid host');assert.ok(['solo','mixed'].includes(process.env.RELAY_MODE))
+assert.ok(/^0\.(?:2|3|4)\.[0-3]-(?:alpha|rc)\.[1-9]$/.test(host),'invalid host');assert.ok(['solo','mixed'].includes(process.env.RELAY_MODE))
 assert.equal(process.platform,'win32')
 assert.equal(process.env.GITHUB_ACTIONS,'true')
 assert.equal(process.env.RELAY_API_PORT,'37921')

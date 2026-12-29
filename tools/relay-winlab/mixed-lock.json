@@ -45,5 +45,52 @@
       "version": "0.24.1",
       "sha256": "15e1e43d69a5d418fdd891127c0815af772fe2da015a7154cb4782f4e9b3ca35"
     }
+  ],
+  "0.4.0-rc.1": [
+    {
+      "name": "dsh-codex-subscription",
+      "version": "3.6.9",
+      "sha256": "253314ef5124b53e6765961abb74bd907e0b8d2afa692b1a5854f6b1f49feab2"
+    },
+    {
+      "name": "dsh-plugin-subscriptions",
+      "version": "0.11.1",
+      "sha256": "5776249c1d9e55a16d186c3a9a3383f4d57fc3cc221f05077d48deb49569f2e2"
+    },
+    {
+      "name": "dsh-context",
+      "version": "0.101.1",
+      "sha256": "0f16c050ea9842f5903ef4b93d4448279cebc11a9c7804980ddae1e4af11edd4"
+    },
+    {
+      "name": "dsh-chat-import",
+      "version": "0.27.3",
+      "sha256": "3caeb98c3420c17eb9782dd527b58645a505847636fa820241ffce9c44b572ad"
+    },
+    {
+      "name": "dshmarket",
+      "version": "1.89.1",
+      "sha256": "2a8e08eeb53251b7546e2c8d6b113eda5aaf399e850460c8c521a11bdacbe712"
+    },
+    {
+      "name": "dsh-llm-retry-settings",
+      "version": "0.1.20",
+      "sha256": "11b4c3c698e182df521935c074a7358ced941fdc02387a20768be5582369c587"
+    },
+    {
+      "name": "dsh-better-sidebar",
+      "version": "0.37.0",
+      "sha256": "4db380c3da388c69a861be1d0841507b736e5c66f771a3408129368f290b382e"
+    },
+    {
+      "name": "dsh-cost-meter",
+      "version": "1.9.133",
+      "sha256": "511033750f03b4256902c5c9324b22328ed1fe2d37b5abbbaf9c545e31da9628"
+    },
+    {
+      "name": "dsh-client-auto-continue",
+      "version": "0.24.2",
+      "sha256": "7ceea2ba787409919a6a4fe4e3247458631cc2f94afa2fc601e1e0e574cdf319"
+    }
   ]
 }

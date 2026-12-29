@@ -1,24 +1,25 @@
-name: Experimental rc.3 Windows Electron acceptance (no release)
+name: Relay 0.3.14-rc.1 native Windows validation
 on:
   push:
-    branches: ['ci/relay-008-rc1-windows-1227']
+    branches: ['ci/relay04-rc1-windows-1229']
 permissions:
   contents: read
 concurrency:
-  group: relay-008-rc1-windows-1227
+  group: relay04-rc1-windows-1229
   cancel-in-progress: true
 jobs:
   official:
     if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.repository.private == false
     runs-on: windows-2025
     timeout-minutes: 65
-    name: 'Native RC5 (${{ matrix.mode }})'
+    name: 'Native ${{ matrix.host }} (${{ matrix.mode }})'
     strategy:
       fail-fast: false
       matrix:
+        host: ['0.4.0-rc.1', '0.3.0-rc.5']
         mode: ['solo', 'mixed']
     env:
-      VERSION: 0.3.0-rc.5
+      VERSION: ${{ matrix.host }}
       RELAY_MODE: ${{ matrix.mode }}
     steps:
       - name: Set exact LF checkout
@@ -35,36 +36,46 @@ jobs:
         run: |
           npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
           if($LASTEXITCODE){exit $LASTEXITCODE}
-          if((Get-Content package.json -Raw|ConvertFrom-Json).version -ne '0.3.13-rc.3'){throw 'Wrong release candidate'}
+          if((Get-Content package.json -Raw|ConvertFrom-Json).version -ne '0.3.14-rc.1'){throw 'Wrong release candidate'}
           $dest=Join-Path (Get-Location) artifacts
           New-Item -ItemType Directory $dest | Out-Null
           npm pack --ignore-scripts --pack-destination $dest; if($LASTEXITCODE){exit $LASTEXITCODE}
-          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.13-rc.3.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
-          if($got -ne '62984fd6a566c58cdaaf54f5b62701503370bb462dbc23d8d2f99a87a4c185fc'){throw "Candidate SHA mismatch: $got"}
+          $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.14-rc.1.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($got -ne '5d9cf1a24e8073ce6274ef1810170dae7e80e68c18ca61551fb4c8bb982fa7e9'){throw "Candidate SHA mismatch: $got"}
           $got | Set-Content artifacts/verified-sha.txt
           Write-Host "Exact candidate $got"
           npm install --prefix tools/relay-winlab --ignore-scripts --no-audit --no-fund --no-package-lock --no-save playwright-core@1.57.0
           if($LASTEXITCODE){exit $LASTEXITCODE}
-      - name: Verify official signed RC5 Windows installer
+      - name: Verify official signed x64 Windows installer
         shell: pwsh
         run: |
-          $exe=Join-Path $env:RUNNER_TEMP 'dsh-rc5.exe'
-          Invoke-WebRequest -Uri 'https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.5-win-x64.exe' -OutFile $exe
-          if((Get-Item $exe).Length -ne 312752944){throw 'Length mismatch'}
-          $expected='4yCg1u5eZXULCDoK/B628OdpjNvcCWxz1aKSPz2rjsPCGxCPwSFj8DII0vpZb49oniVvpO3u+Embvk47gbeiXA=='
+          $exe=Join-Path $env:RUNNER_TEMP 'dsh-official.exe'
+          $machine=[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          Write-Host "Runner OS $([System.Runtime.InteropServices.RuntimeInformation]::OSDescription), architecture $machine"
+          if($machine -ne 'X64'){throw 'Expected Windows x64'}
+          if($env:VERSION -eq '0.4.0-rc.1'){
+            $len=313304568
+            $expected='eswAw7EoxHDXS002MVh/NzZAjfIYPGiaDCxJ3ElzQepsGsalbQHPbVnB/dsrl9Q9tGTtXZGaHKFR2yR52FpKVQ=='
+          } elseif($env:VERSION -eq '0.3.0-rc.5'){
+            $len=312752944
+            $expected='4yCg1u5eZXULCDoK/B628OdpjNvcCWxz1aKSPz2rjsPCGxCPwSFj8DII0vpZb49oniVvpO3u+Embvk47gbeiXA=='
+          } else {throw 'Unknown host'}
+          Invoke-WebRequest -Uri "https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-$($env:VERSION)-win-x64.exe" -OutFile $exe
+          if((Get-Item $exe).Length -ne $len){throw 'Length mismatch'}
+          Write-Host "Verified length $len"
           $stream=[IO.File]::OpenRead($exe)
           try{$hash=[Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($stream))}finally{$stream.Dispose()}
           if($hash -ne $expected){throw 'SHA512 mismatch'}
           $sig=Get-AuthenticodeSignature -LiteralPath $exe
           Write-Host "Installer signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
           if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?i)DeepSeek'){throw 'Authenticode not valid DeepSeek publisher'}
-          "Official RC5 installer SHA512 and Authenticode verified." >> $env:GITHUB_STEP_SUMMARY
+          "Official $env:VERSION x64 installer SHA512 and Authenticode verified." >> $env:GITHUB_STEP_SUMMARY
       - name: Install official Electron application and exercise Relay
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           if(!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable runner only'}
-          $root=Join-Path $env:RUNNER_TEMP ('rc5-'+[guid]::NewGuid())
+          $root=Join-Path $env:RUNNER_TEMP ($env:VERSION+'-'+[guid]::NewGuid())
           $install=Join-Path $root 'app'
           New-Item -ItemType Directory $root | Out-Null
           $env:DSH_HOME=Join-Path $root 'dsh-home'
@@ -86,10 +97,10 @@ jobs:
           if([regex]::Matches($overlay,$line).Count -ne 1){throw 'Unexpected retry fixture'}
           $overlay=$overlay.Replace($line,$line+[Environment]::NewLine+"        retryPolicy:`n          mode: normal`n          maxRetries: 1`n          retryableCodes: [RATE_LIMIT]`n          backoff: {initialDelayMs: 30000, maxDelayMs: 45000, jitterRatio: 0}")
           [IO.File]::WriteAllText((Join-Path $env:DSH_HOME 'cordis.patch.yml'),$overlay)
-          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.13-rc.3.tgz).Path
+          $env:RELAY_DESKTOP_TAR=(Resolve-Path artifacts/dsh-disconnect-relay-0.3.14-rc.1.tgz).Path
           $env:RELAY_VERIFIED_SHA=(Get-Content artifacts/verified-sha.txt -Raw).Trim()
           if(Get-NetTCPConnection -LocalPort 9222,37921 -State Listen -ErrorAction SilentlyContinue){throw 'Fixture ports occupied'}
-          $installer=Start-Process -FilePath (Join-Path $env:RUNNER_TEMP 'dsh-rc5.exe') -ArgumentList @('/S',"/D=$install") -WindowStyle Hidden -PassThru
+          $installer=Start-Process -FilePath (Join-Path $env:RUNNER_TEMP 'dsh-official.exe') -ArgumentList @('/S',"/D=$install") -WindowStyle Hidden -PassThru
           if(!$installer.WaitForExit(300000)){throw 'Installer timeout'}
           if($installer.ExitCode -ne 0){throw "Installer exit $($installer.ExitCode)"}
           if(!(Test-Path (Join-Path $install 'resources/app.asar'))){throw 'Installed app.asar missing'}
@@ -106,26 +117,26 @@ jobs:
             if($LASTEXITCODE){throw 'Native plugin install failed'}
             python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME $env:RELAY_MODE
             if($LASTEXITCODE){throw 'Native payload mismatch'}
-            node tools/relay-winlab/probe.mjs 0.3.0-rc.5 0.3.13-rc.3 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
+            node tools/relay-winlab/probe.mjs $env:VERSION 0.3.14-rc.1 dsh-app (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json')
             if($LASTEXITCODE){throw 'Actual native host readback failed'}
             Get-Content (Join-Path $env:RUNNER_TEMP 'relay-native-proof.json') -Raw
-            "Native Electron RC5 candidate installation and host diagnostics readback passed." >> $env:GITHUB_STEP_SUMMARY
+            "Native Electron $env:VERSION candidate installation and host diagnostics readback passed." >> $env:GITHUB_STEP_SUMMARY
             if($env:RELAY_MODE -eq 'mixed') {
-              node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 install
+              node tools/relay-winlab/mix-managed.mjs $env:VERSION install
               if($LASTEXITCODE){throw 'Mixed plugin installs failed'}
-              node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 observe
+              node tools/relay-winlab/mix-managed.mjs $env:VERSION observe
               if($LASTEXITCODE){throw 'All nine community packages must be active'}
             }
-            node tools/relay-winlab/perform-handoff.mjs 0.3.0-rc.5
+            node tools/relay-winlab/perform-handoff.mjs $env:VERSION
             if($LASTEXITCODE){throw 'Native handoff exercise failed'}
             if($mock -and !$mock.HasExited){Stop-Process -Id $mock.Id -Force; if(!$mock.WaitForExit(10000)){throw 'Prior mock did not exit'}}
             $mock=Start-Process node.exe -ArgumentList ('"'+(Resolve-Path tools/relay-winlab/mock-auto-continue.mjs).Path+'"') -WorkingDirectory $root -WindowStyle Hidden -PassThru
-            node tools/relay-winlab/perform-auto-continue.mjs 0.3.0-rc.5
+            node tools/relay-winlab/perform-auto-continue.mjs $env:VERSION
             if($LASTEXITCODE){throw 'Native auto-continue/verification exercise failed'}
             if($env:RELAY_MODE -eq 'mixed'){
-              node tools/relay-winlab/mix-managed.mjs 0.3.0-rc.5 observe
+              node tools/relay-winlab/mix-managed.mjs $env:VERSION observe
               if($LASTEXITCODE){throw 'All nine community packages must still be active'}
-              python tools/relay-winlab/verify-mixed-payload.py $env:RELAY_MIX_DIR $env:DSH_HOME
+              python tools/relay-winlab/verify-mixed-payload.py $env:RELAY_MIX_DIR $env:DSH_HOME $env:VERSION
               if($LASTEXITCODE){throw 'Mixed payload byte or manifest mismatch'}
             }
             python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME $env:RELAY_MODE
@@ -144,7 +155,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: relay-rc3-native-${{ matrix.mode }}
+          name: relay04-native-${{ matrix.host }}-${{ matrix.mode }}
           path: |
             artifacts/verified-sha.txt
             artifacts/proof/*.json

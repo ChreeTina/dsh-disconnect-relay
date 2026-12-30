@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.15
+
+- Add support for DSH 0.4.0-rc.2 on Web and Windows Desktop.
+
 ## 0.3.14
 
 - Add support for DSH 0.4.0-rc.1 on Web and Windows Desktop.

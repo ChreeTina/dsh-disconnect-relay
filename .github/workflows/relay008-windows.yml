@@ -95,6 +95,16 @@ jobs:
           $env:RELAY_API_URL='http://127.0.0.1:37921'
           $env:RELAY_FIXTURE_DIR=Join-Path $root 'fixture-workspace'
           New-Item -ItemType Directory -Force $env:DSH_HOME,$env:RELAY_FIXTURE_DIR | Out-Null
+          # Synthetic fresh profile only: preseed the documented automatic
+          # public OpenRouter price-refresh cooldown; no provider request or
+          # external model account is needed during this fixture.
+          $priceDir=Join-Path $env:DSH_HOME 'storages/cost-meter'
+          New-Item -ItemType Directory -Force $priceDir | Out-Null
+          $priceState=Join-Path $priceDir 'ledger.json.openrouter-prices.json'
+          if(Test-Path $priceState){throw 'Expected fresh fixture profile'}
+          [IO.File]::WriteAllText($priceState,(@{attemptedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();fetchedAt=0}|ConvertTo-Json -Compress))
+          $priceStateHash=(Get-FileHash -LiteralPath $priceState -Algorithm SHA256).Hash
+          Write-Host 'Synthetic price refresh cooldown initialized; no price refresh requested.'
           $overlay=[IO.File]::ReadAllText((Resolve-Path test/mock-overlay.yml).Path)
           if([regex]::Matches($overlay,'baseURL: http://127.0.0.1:37921/(old|new)/v1').Count -ne 2){throw 'Unexpected local-only fixture'}
           $line='      relay-old:'
@@ -145,6 +155,8 @@ jobs:
             }
             python tools/relay-winlab/installed-payload.py $env:RELAY_DESKTOP_TAR $env:DSH_HOME $env:RELAY_MODE
             if($LASTEXITCODE){throw 'Native payload changed during exercise'}
+            if((Get-FileHash -LiteralPath $priceState -Algorithm SHA256).Hash -ne $priceStateHash){throw 'Unexpected public price refresh attempt during fixture'}
+            Write-Host 'Synthetic OpenRouter price cooldown remained unchanged.'
             "Native handoff/stop and auto-continue exercise passed." >> $env:GITHUB_STEP_SUMMARY
           } finally {
             $proofDir=Join-Path (Get-Location) 'artifacts/proof'

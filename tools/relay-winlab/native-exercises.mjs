@@ -41,6 +41,15 @@ export async function dismissCostNoticeWhenShown(page){
   const intro=page.locator('dialog.cm-context-intro[aria-labelledby="cm-context-intro-title"]').filter({
     has:page.getByRole('heading',{name:/^(See context usage and costs together|让上下文占用与费用一起可见)$/})
   })
+  // The pinned cost-meter package renders a periodic tariff-transition alert.
+  // Dismiss its documented visible button, never force the underlying relay action.
+  const peak=page.locator('[data-document-portal][data-plugin="dsh-cost-meter"] .cm-peak-alert[role="alert"]')
+  await page.addLocatorHandler(peak,async()=>{
+    const button=peak.locator('button[data-cm-action="dismiss"]')
+    assert.equal(await button.count(),1,'ambiguous tariff notice dismiss')
+    await button.click({timeout:5000})
+    console.log('Dismissed optional cost-meter tariff-transition notice.')
+  },{times:8})
   const modals=page.locator('dialog[open].cm-codex-compat-dialog, dialog[open].cm-context-intro').first()
   await page.addLocatorHandler(modals,async()=>{
     for(let i=0;i<25;i++){

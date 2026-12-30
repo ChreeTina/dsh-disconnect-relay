@@ -4,9 +4,9 @@
 
 ## 安装 / Installation
 
-从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载 `dsh-disconnect-relay-0.3.14.tgz`。
+从 [GitHub Releases](https://github.com/ChreeTina/dsh-disconnect-relay/releases) 下载 `dsh-disconnect-relay-0.3.15.tgz`。
 
-Download `dsh-disconnect-relay-0.3.14.tgz` from GitHub Releases.
+Download `dsh-disconnect-relay-0.3.15.tgz` from GitHub Releases.
 
 ### DSH Web
 
@@ -15,21 +15,21 @@ Download `dsh-disconnect-relay-0.3.14.tgz` from GitHub Releases.
 Install with the DSH CLI, replacing the example path with the actual package path.
 
 ```bash
-dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.14.tgz"
+dsh plugin --profile web add "file:/path/to/dsh-disconnect-relay-0.3.15.tgz"
 ```
 
 ### Windows 桌面版 / Windows Desktop
 
-打开「添加插件 → 安装第三方插件」，在「包名或地址」中填入安装包地址，例如 `file:C:/Downloads/dsh-disconnect-relay-0.3.14.tgz`。
+打开「添加插件 → 安装第三方插件」，在「包名或地址」中填入安装包地址，例如 `file:C:/Downloads/dsh-disconnect-relay-0.3.15.tgz`。
 
-Open Add Plugin → Install third-party plugin, and enter the local package address, for example `file:C:/Downloads/dsh-disconnect-relay-0.3.14.tgz`.
+Open Add Plugin → Install third-party plugin, and enter the local package address, for example `file:C:/Downloads/dsh-disconnect-relay-0.3.15.tgz`.
 
 ## 支持版本 / Supported versions
 
 | 平台 / Platform | DSH 版本 / Versions |
 | --- | --- |
-| Web | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5`、`0.4.0-rc.1` |
-| Windows Desktop | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5`、`0.4.0-rc.1` |
+| Web | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5`、`0.4.0-rc.1`–`rc.2` |
+| Windows Desktop | `0.2.2-rc.1`–`rc.5`、`0.2.3-alpha.2`–`alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`–`rc.5`、`0.4.0-rc.1`–`rc.2` |
 
 ## 测试记录 / Test results
 

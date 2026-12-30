@@ -22,6 +22,6 @@ with tarfile.open(tar) as tf:
         assert got==want, f'Installed file differs: {p}'
         n+=1
 assert n==14,n
-assert json.loads((pkg/'package.json').read_text(encoding='utf8'))['version']=='0.3.14'
+assert json.loads((pkg/'package.json').read_text(encoding='utf8'))['version']=='0.3.15'
 assert re.search(r"""const\s+relayVersion\s*=\s*['"]0\.3\.14['"]""",(pkg/'client.js').read_text(encoding='utf8'))
-print(json.dumps(dict(installedFilesMatched=n, localDiagnosticVersion='0.3.14', sourcePackageSha256=expected, mode=mode)))
+print(json.dumps(dict(installedFilesMatched=n, localDiagnosticVersion='0.3.15', sourcePackageSha256=expected, mode=mode)))

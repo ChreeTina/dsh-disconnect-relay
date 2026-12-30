@@ -1,11 +1,11 @@
-name: Relay 0.3.14 native Windows validation
+name: Relay RC2 compatibility probe
 on:
   push:
-    branches: ['ci/relay014-final-windows-1229']
+    branches: ['ci/relay014-rc2-mixed-1230']
 permissions:
   contents: read
 concurrency:
-  group: relay014-final-windows-1229
+  group: relay014-rc2-mixed-1230
   cancel-in-progress: true
 jobs:
   official:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: ['0.4.0-rc.1']
+        host: ['0.4.0-rc.2']
         mode: ['mixed']
     env:
       VERSION: ${{ matrix.host }}
@@ -39,11 +39,15 @@ jobs:
           if((Get-Content package.json -Raw|ConvertFrom-Json).version -ne '0.3.14'){throw 'Wrong release candidate'}
           $dest=Join-Path (Get-Location) artifacts
           New-Item -ItemType Directory $dest | Out-Null
+          node -e "const fs=require('fs'), p='package.json', a=JSON.parse(fs.readFileSync(p));a.engines.dsh+=' || 0.4.0-rc.2';a.peerDependencies['@deepseek-ai/dsh']+=' || 0.4.0-rc.2';fs.writeFileSync(p,JSON.stringify(a,null,2)+'\n')"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
           npm pack --ignore-scripts --pack-destination $dest; if($LASTEXITCODE){exit $LASTEXITCODE}
           $got=(Get-FileHash artifacts/dsh-disconnect-relay-0.3.14.tgz -Algorithm SHA256).Hash.ToLowerInvariant()
-          if($got -ne '32581064cab64e357da554e939eebd9a07ba7c9dc040b8784b01054b9a556bf5'){throw "Candidate SHA mismatch: $got"}
+          if($got -ne '51215be77828523c76b656794c97670773059097891a46cce9db8127c52d5126'){throw "Candidate SHA mismatch: $got"}
           $got | Set-Content artifacts/verified-sha.txt
           Write-Host "Exact candidate $got"
+          node -e "const fs=require('fs'),p='tools/relay-winlab/mixed-lock.json',d=JSON.parse(fs.readFileSync(p));if(d['0.4.0-rc.1'].length!==9)throw Error('unexpected fixture count');d['0.4.0-rc.2']=d['0.4.0-rc.1'];fs.writeFileSync(p,JSON.stringify(d,null,2)+'\n')"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
           npm install --prefix tools/relay-winlab --ignore-scripts --no-audit --no-fund --no-package-lock --no-save playwright-core@1.57.0
           if($LASTEXITCODE){exit $LASTEXITCODE}
       - name: Verify official signed x64 Windows installer
@@ -53,9 +57,9 @@ jobs:
           $machine=[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
           Write-Host "Runner OS $([System.Runtime.InteropServices.RuntimeInformation]::OSDescription), architecture $machine"
           if($machine -ne 'X64'){throw 'Expected Windows x64'}
-          if($env:VERSION -eq '0.4.0-rc.1'){
-            $len=313304568
-            $expected='eswAw7EoxHDXS002MVh/NzZAjfIYPGiaDCxJ3ElzQepsGsalbQHPbVnB/dsrl9Q9tGTtXZGaHKFR2yR52FpKVQ=='
+          if($env:VERSION -eq '0.4.0-rc.2'){
+            $len=313306880
+            $expected='UrTaI7TfAHenK88covf2IoxVvFjFnkfbeoSuFQjeGm+0EDhT75WalmYPaPDjt78afMMyEG87qJ/MZHF+5zbRVA=='
           } elseif($env:VERSION -eq '0.3.0-rc.5'){
             $len=312752944
             $expected='4yCg1u5eZXULCDoK/B628OdpjNvcCWxz1aKSPz2rjsPCGxCPwSFj8DII0vpZb49oniVvpO3u+Embvk47gbeiXA=='

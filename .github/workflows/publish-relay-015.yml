@@ -1,0 +1,77 @@
+name: Publish reviewed v0.3.15 once
+on:
+  push:
+    branches: ['release/relay-v015-1230']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'ChreeTina/dsh-disconnect-relay' && github.event.before == '11988a68966bd1aecb01edb16d0daa48c47f6641' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MAIN_SHA: 11988a68966bd1aecb01edb16d0daa48c47f6641
+      EXPECTED_SHA256: eee4431a64c1362fed0179c267cd966db43425067bb226f55f7168850cf599cf
+      TAG: v0.3.15
+      PACKAGE: dsh-disconnect-relay-0.3.15.tgz
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 11988a68966bd1aecb01edb16d0daa48c47f6641
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.24.0
+      - name: Verify immutable stable source and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$MAIN_SHA" ]]
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$MAIN_SHA" ]]
+          [[ -z "$(git ls-remote origin refs/tags/$TAG)" ]]
+          node -e 'if(require("./package.json").version!=="0.3.15")process.exit(1)'
+          npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          mkdir -p dist
+          npm pack --ignore-scripts --pack-destination dist
+          echo "$EXPECTED_SHA256  dist/$PACKAGE" | sha256sum -c -
+      - name: Create fixed-target draft, verify attached asset, publish once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          cat > release-notes.md <<'NOTES'
+          ## 更新 / What's new
+
+          - 新增 DSH `0.4.0-rc.2` 兼容，覆盖 Web 和 Windows 桌面版。
+          - Support DSH `0.4.0-rc.2` on Web and Windows Desktop.
+
+          ## 测试 / Tests
+
+          - 正式包：77 项单元测试、RC1 与 RC2 Web 20 项单装测试；三个 Windows x64 单装及九插件混装测试组全部通过。[CI](https://github.com/ChreeTina/dsh-disconnect-relay/actions/runs/52657392976)
+          - Release package: 77 unit tests, 20 standalone Web checks on RC1 and RC2, and three native Windows x64 jobs (including nine-plugin mixed installation).
+          - RC2 兼容性候选：Web 混装专项日志记录 8 项通过。 / RC2 compatibility probe: eight mixed Web checks recorded as passed.
+
+          [安装与兼容性 / Installation and compatibility](https://github.com/ChreeTina/dsh-disconnect-relay/blob/v0.3.15/docs/compatibility.md)
+
+          SHA256: eee4431a64c1362fed0179c267cd966db43425067bb226f55f7168850cf599cf
+          NOTES
+          gh release create "$TAG" "dist/$PACKAGE" --repo "$GITHUB_REPOSITORY" --target "$MAIN_SHA" --title "$TAG" --notes-file release-notes.md --draft
+          mkdir -p verified-asset
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PACKAGE" --dir verified-asset
+          echo "$EXPECTED_SHA256  verified-asset/$PACKAGE" | sha256sum -c -
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$MAIN_SHA" ]]
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')"
+          [[ "$tag_sha" == "$MAIN_SHA" ]]
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,url,targetCommitish,assets
+      - name: Verify anonymous public asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --retry-all-errors "https://github.com/ChreeTina/dsh-disconnect-relay/releases/download/$TAG/$PACKAGE" -o anonymous.tgz
+          echo "$EXPECTED_SHA256  anonymous.tgz" | sha256sum -c -

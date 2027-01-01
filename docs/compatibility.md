@@ -33,6 +33,16 @@ Open Add Plugin → Install third-party plugin, and enter the local package addr
 
 ## 测试记录 / Test results
 
+### v0.3.15
+
+| 平台 / Platform | DSH | 结果 / Result |
+| --- | --- | --- |
+| Web | `0.4.0-rc.1`、`0.4.0-rc.2` | 单装 20/20 / Standalone 20/20 |
+| Windows Desktop | `0.4.0-rc.1`、`0.4.0-rc.2` | RC1 单装、RC2 单装及九插件混装全部通过 / RC1 standalone, RC2 standalone and nine-plugin mixed passed |
+| 单元测试 / Unit tests | — | 77/77 |
+
+[Windows CI 测试记录 / Windows CI results](https://github.com/ChreeTina/dsh-disconnect-relay/actions/runs/52657392976) · [正式发布包验证 / Release package verification](https://github.com/ChreeTina/dsh-disconnect-relay/releases/tag/v0.3.15)
+
 ### v0.3.14
 
 | 测试版本 / Build | 平台 / Platform | DSH | 结果 / Result |
